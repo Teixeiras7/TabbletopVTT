@@ -91,15 +91,20 @@ function AdvanceDialog({ characterId, next, onClose, onDone }: { characterId: st
 
           {row.grant === "attribute" && (
             <div className="grid grid-cols-3 gap-2">
-              {options.attributes.map((a) => (
-                <Choice key={a.attribute} selected={draft.attribute === a.attribute} onClick={() => set({ attribute: a.attribute })}>
-                  <span className="block font-medium">{ATTRIBUTE_LABELS[a.attribute]}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {a.value} → {a.value + 1} (máx. {a.max})
-                  </span>
-                </Choice>
-              ))}
-              {options.attributes.length === 0 && <p className="col-span-3 text-sm text-muted-foreground">Todos os atributos estão no máximo do estágio.</p>}
+              {options.attributes.map((a) => {
+                const full = a.value >= a.max;
+                return (
+                  <Choice key={a.attribute} selected={draft.attribute === a.attribute} disabled={full} onClick={() => set({ attribute: a.attribute })}>
+                    <span className="block font-medium">{ATTRIBUTE_LABELS[a.attribute]}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {full ? `${a.value} · no máximo do estágio` : `${a.value} → ${a.value + 1} (máx. ${a.max})`}
+                    </span>
+                  </Choice>
+                );
+              })}
+              {options.attributes.every((a) => a.value >= a.max) && (
+                <p className="col-span-3 text-sm text-muted-foreground">Todos os atributos estão no máximo do estágio.</p>
+              )}
             </div>
           )}
 
@@ -133,6 +138,7 @@ function AdvanceDialog({ characterId, next, onClose, onDone }: { characterId: st
                       </option>
                     ))}
                   </select>
+                  <Summary text={ability?.text} />
                   {ability?.freeParam && <Input aria-label="Qual?" placeholder="Qual? (ex.: idioma, arma)" value={draft.param ?? ""} onChange={(e) => set({ param: e.target.value })} maxLength={60} />}
                 </>
               )}
@@ -178,6 +184,7 @@ function AdvanceDialog({ characterId, next, onClose, onDone }: { characterId: st
                   </option>
                 ))}
               </select>
+              <Summary text={benefit?.text} />
               {benefit?.param && (
                 <select aria-label="Escolha do benefício" className={field} value={draft.param ?? ""} onChange={(e) => set({ param: e.target.value || undefined })}>
                   <option value="">{benefit.param === "skill" ? "Qual perícia militar?" : "Qual magia?"}</option>
@@ -211,7 +218,7 @@ function AdvanceDialog({ characterId, next, onClose, onDone }: { characterId: st
                   ))}
                 </select>
               )}
-              {career && <TwoPoints options={career.professional} value={draft.skills} onChange={(skills) => set({ skills })} />}
+              {career && <TwoPoints key={career.slug} options={career.professional} value={draft.skills} onChange={(skills) => set({ skills })} />}
               <p className="text-xs text-muted-foreground">A carreira nova não dá os itens iniciais; abre as listas dela para as próximas progressões (p. 152).</p>
             </>
           )}
@@ -235,20 +242,33 @@ function AdvanceDialog({ characterId, next, onClose, onDone }: { characterId: st
   );
 }
 
-/** +2 perícias profissionais: dois pontos, podem ir na mesma perícia (o servidor confere o máximo). */
-function TwoPoints({ options, value, onChange }: { options: SkillOption[]; value: Advance["skills"]; onChange: (v: NonNullable<Advance["skills"]>) => void }) {
-  const picks = value ?? [];
-  const setAt = (i: number, pick: { skill: string; specialty?: string } | null) => {
-    const next = [picks[0] ?? null, picks[1] ?? null];
-    next[i] = pick;
-    onChange(next.filter((p): p is { skill: string; specialty?: string } => !!p));
+type SkillPick = { skill: string; specialty?: string };
+
+/**
+ * +2 perícias profissionais: dois pontos, podem ir na mesma perícia. O 2º ponto já conta o 1º: a perícia que chegou
+ * ao máximo some da lista e as demais mostram o nível somado (o servidor confere de novo).
+ */
+function TwoPoints({ options, value, onChange }: { options: SkillOption[]; value: Advance["skills"]; onChange: (v: SkillPick[]) => void }) {
+  const [slots, setSlots] = useState<(SkillPick | null)[]>(() => [value?.[0] ?? null, value?.[1] ?? null]);
+  const same = (o: SkillOption, p: SkillPick | null | undefined) => !!p && !o.freeSpecialty && o.skill === p.skill && o.specialty === (p.specialty ?? null);
+  const second = options
+    .map((o) => (same(o, slots[0]) ? { ...o, level: o.level + 1 } : o))
+    .filter((o) => o.level < o.cap);
+  const update = (next: (SkillPick | null | undefined)[]) => {
+    setSlots(next.map((p) => p ?? null));
+    onChange(next.filter((p): p is SkillPick => !!p));
   };
-  if (options.length === 0) return <p className="text-sm text-muted-foreground">Nenhuma perícia profissional das carreiras pode subir agora.</p>;
+  const setFirst = (pick: SkillPick | null) => {
+    // Se o 2º ponto ficou acima do máximo com a nova escolha do 1º, limpa o 2º.
+    const capped = options.find((o) => same(o, pick));
+    const clearSecond = capped && same(capped, slots[1]) && capped.level + 2 > capped.cap;
+    update([pick, clearSecond ? null : slots[1]]);
+  };
+  if (options.length === 0) return <p className="text-sm text-muted-foreground">Nenhuma perícia profissional pode subir agora.</p>;
   return (
     <div className="space-y-3">
-      {[0, 1].map((i) => (
-        <SkillSelect key={i} label={`${i + 1}º ponto (+1 nível)`} options={options} value={picks[i]} onChange={(s) => setAt(i, s)} />
-      ))}
+      <SkillSelect label="1º ponto (+1 nível)" options={options} value={slots[0] ?? undefined} onChange={setFirst} />
+      <SkillSelect label="2º ponto (+1 nível)" options={second} value={slots[1] ?? undefined} onChange={(pick) => update([slots[0], pick])} />
     </div>
   );
 }
@@ -306,4 +326,10 @@ function Choice({ selected, disabled = false, onClick, children }: { selected: b
       {children}
     </button>
   );
+}
+
+/** O que a habilidade ou o benefício escolhido faz, logo abaixo da escolha. */
+function Summary({ text }: { text: string | undefined }) {
+  if (!text) return null;
+  return <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm whitespace-pre-wrap text-muted-foreground">{text.charAt(0).toUpperCase() + text.slice(1)}</p>;
 }

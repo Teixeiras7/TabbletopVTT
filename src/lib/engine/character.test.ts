@@ -9,6 +9,7 @@ import {
   spiralBranches,
   spiralStatus,
   validActionsUsed,
+  extraLeft,
   careerBlockReason,
   chooseGroups,
   evaluateCharacter,
@@ -303,18 +304,24 @@ describe("ações do turno", () => {
     expect(canSpend(["full"], "quick")).toBe(false);
   });
 
-  it("habilidade que dá ação extra específica deixa a ação sem custo; sem ela, gasta", () => {
+  it("habilidade dá UMA ação rápida extra só para aquela ação; a segunda vez gasta ação normal", () => {
     const rows = (abilities: string[], benefits: string[] = []) => Object.fromEntries(actionRows(idx, { abilities, benefits }).map((r) => [r.slug, r]));
     const none = rows([]);
-    expect(none.recarregar).toMatchObject({ cost: "quick", effectiveCost: "quick", reason: null });
+    expect(none.recarregar).toMatchObject({ cost: "quick", effectiveCost: "quick", extra: 0, reason: null });
     const fast = rows(["recarga-rapida", "saque-rapido", "granadeiro"]);
-    expect(fast.recarregar?.effectiveCost).toBe("free");
+    expect(fast.recarregar).toMatchObject({ effectiveCost: "quick", extra: 1 });
     expect(fast.recarregar?.reason).toMatch(/Recarga Rápida.*recarregar arma à distância/);
-    expect(fast["pegar-item"]?.effectiveCost).toBe("free");
-    expect(fast["puxar-pino"]?.effectiveCost).toBe("free");
-    expect(fast["encontrar-cobertura"]?.effectiveCost).toBe("quick"); // não tem Avanço Cuidadoso
+    expect(fast["pegar-item"]?.extra).toBe(1);
+    expect(fast["puxar-pino"]?.extra).toBe(1);
+    expect(fast["encontrar-cobertura"]?.extra).toBe(0); // não tem Avanço Cuidadoso
     // Conjurador Rápido é benefício do arquétipo Dotado
-    expect(rows([], ["conjurador-rapido"])["conjurar-magia"]?.effectiveCost).toBe("free");
+    expect(rows([], ["conjurador-rapido"])["conjurar-magia"]?.extra).toBe(1);
+    // Recarregar 3 vezes: 1 extra + 2 rápidas normais; a 2ª extra não existe. Extra sem a habilidade é recusado.
+    const list = Object.values(fast);
+    expect(validActionsUsed(["extra:recarregar", "quick", "quick"], list)).toBe(true);
+    expect(validActionsUsed(["extra:recarregar", "extra:recarregar"], list)).toBe(false);
+    expect(validActionsUsed(["extra:recarregar"], Object.values(none))).toBe(false);
+    expect(extraLeft(["extra:recarregar"], fast.recarregar!)).toBe(0);
     // Besteiro: recarregar besta cai de ação completa para rápida (não vira grátis)
     expect(none["recarregar-besta"]?.effectiveCost).toBe("full");
     expect(rows(["besteiro"])["recarregar-besta"]?.effectiveCost).toBe("quick");
@@ -378,6 +385,15 @@ describe("progressão por XP (pp. 151-152)", () => {
     expect(r.sheet!.skills.find((s) => s.slug === opt.skill)?.level).toBe(2);
     // Fora das listas das carreiras: recusa
     expect(ok(base({ advances: [{ ...two, skills: [{ skill: "alquimia" }, { skill: "alquimia" }] }] }), 2).errors[0]?.step).toBe(6);
+  });
+
+  it("perícias gerais entram nos +2 profissionais, até o máximo do estágio (p. 116)", () => {
+    const options = nextAdvance(idx, base(), details(), { xp: 2 })!.options.professional;
+    expect(options.some((o) => o.skill === "nadar" && o.cap === 2)).toBe(true);
+    const two = (skill: string) => ({ xp: 2, grant: "professional-points" as const, skills: [{ skill }, { skill }] });
+    const r = ok(base({ advances: [two("nadar")] }), 2);
+    expect(r.errors).toEqual([]);
+    expect(r.sheet!.skills.find((s) => s.slug === "nadar")?.level).toBe(2);
   });
 
   it("+1 atributo respeita o máximo racial; progressão ainda não liberada é recusada", () => {

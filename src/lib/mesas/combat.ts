@@ -6,6 +6,7 @@ import { getCatalogIndex } from "@/lib/catalog/db";
 import { evaluateCharacter } from "@/lib/engine/character";
 import { nextTurn, rollInitiative, type CombatState, type Initiative } from "@/lib/engine/combat";
 import { sendChatRolls } from "./chat";
+import { startTurnState } from "./characters";
 import { choicesSchema, detailsSchema } from "./character-schemas";
 
 // Combate da cena: o Mestre inicia (todos no mapa rolam iniciativa), o dono do personagem da vez (ou o Mestre)
@@ -43,15 +44,12 @@ async function onMap(sceneId: string) {
 
 /** Cartão de iniciativa no chat: total grande, nome embaixo; o detalhe dos dados aparece ao passar o mouse. */
 const initiativeCards = (list: Initiative[]) =>
-  list.map((i) => ({ title: "Iniciativa", total: i.total, label: i.name, detail: `2d6 (${i.rolls.join(" + ")}) + ${i.bonus} = ${i.total}` }));
+  list.map((i) => ({ title: "Iniciativa", total: i.total, label: i.name, detail: `2d6 (${i.rolls.join(" + ")}) + ${i.bonus} = ${i.total}`, dice: i.rolls }));
 
 /** Ações do turno do personagem ficam livres de novo quando chega a vez dele. */
 async function freeActions(characterId: string | undefined) {
-  if (!characterId) return;
-  await db
-    .update(characters)
-    .set({ state: sql`${characters.state} || '{"actionsUsed": []}'::jsonb` })
-    .where(eq(characters.id, characterId));
+  // Ações zeradas e rodada de magia (foco = ARC, fadiga − ARC) para quem começa o turno.
+  if (characterId) await startTurnState(characterId);
 }
 
 async function save(sceneId: string, combat: CombatState | null) {

@@ -24,3 +24,16 @@ describe("rollDice", () => {
     expect(() => rollDice({ sides: 6, count: 0 })).toThrow(RangeError);
   });
 });
+
+describe("críticos e automáticos (p. 194)", () => {
+  it("1-1 falha, 6-6 sucesso, pares iguais crítico, 1 dado só não é sucesso automático", async () => {
+    const { diceOutcome } = await import("./dice");
+    expect(diceOutcome([1, 1])).toBe("auto-fail");
+    expect(diceOutcome([6, 6])).toBe("auto-success");
+    expect(diceOutcome([3, 3])).toBe("double");
+    expect(diceOutcome([2, 5])).toBeNull();
+    expect(diceOutcome([6])).toBeNull();
+    expect(diceOutcome([1])).toBe("auto-fail");
+    expect(diceOutcome([4, 2, 4])).toBe("double");
+  });
+});

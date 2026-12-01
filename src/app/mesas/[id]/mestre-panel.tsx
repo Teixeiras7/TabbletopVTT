@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Award, Skull, Swords } from "lucide-react";
+import { Award, Flag, Skull, Swords } from "lucide-react";
+import { confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -37,11 +38,12 @@ export function MestrePanel({
   const [starting, setStarting] = useState(false);
   const [combatError, setCombatError] = useState<string | null>(null);
 
-  // Todos no mapa rolam iniciativa; a lista de turnos aparece no mapa para todos.
-  async function startCombat() {
+  // Iniciar: todos no mapa rolam iniciativa e a lista de turnos aparece para todos. Encerrar: some para todos.
+  async function runCombat(action: "start" | "end") {
     if (!sceneId) return;
+    if (action === "end" && !(await confirm("Encerrar o combate?", { confirmLabel: "Encerrar" }))) return;
     setStarting(true);
-    const result = await combatAction(sceneId, "start");
+    const result = await combatAction(sceneId, action);
     setStarting(false);
     setCombatError(result.ok ? null : result.error);
   }
@@ -53,9 +55,12 @@ export function MestrePanel({
         variant="outline"
         className="w-full justify-start"
         disabled={!sceneId || starting}
-        onClick={startCombat}
+        onClick={() => runCombat("start")}
       >
-        <Swords className="size-4" /> {starting ? "Rolando iniciativa…" : "Iniciar combate"}
+        <Swords className="size-4" /> {starting ? "Aguarde…" : "Iniciar combate"}
+      </Button>
+      <Button type="button" variant="outline" className="w-full justify-start" disabled={!sceneId || starting} onClick={() => runCombat("end")}>
+        <Flag className="size-4" /> Encerrar combate
       </Button>
       {combatError && <p className="text-xs text-destructive">{combatError}</p>}
       <Button type="button" variant="outline" className="w-full justify-start" onClick={() => setOpen(true)}>

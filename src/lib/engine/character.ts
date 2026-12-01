@@ -65,6 +65,7 @@ export type CharacterDetails = {
 export type CreationError = { step: 1 | 2 | 3 | 4 | 5 | 6; message: string };
 
 export type Stage = "hero" | "veteran" | "epic";
+export type DerivedKey = "initiative" | "defense" | "armor" | "willpower" | "commandRange";
 export type Grant = Progression["table"]["hero"][number]["grant"];
 /** XP total. Herói até 49, Veterano de 50 a 99, Épico a partir de 100 (decisão do usuário: o livro não diz). */
 export type Progress = { xp: number };
@@ -307,7 +308,9 @@ export type CharacterSheet = {
   careers: { slug: string; name: string; variant: string | null; variantLabel: string | null; fromXp: boolean }[];
   attributes: Record<Attribute, number | null>;
   limits: Record<Attribute, number | null>;
-  derived: { defense: number; initiative: number; armor: number; willpower: number; commandRange: number };
+  derived: Record<DerivedKey, number>;
+  /** De onde vem cada derivado: as parcelas da soma (para mostrar o cálculo ao passar o mouse). */
+  derivedParts: Record<DerivedKey, { label: string; value: number }[]>;
   /** Círculos de vitalidade por aspecto (= atributo primário). */
   vitality: { FIS: number; AGI: number; INT: number };
   skills: SheetSkill[];
@@ -636,6 +639,15 @@ function evaluate(
     })
     .sort((a, b) => (a.category === b.category ? a.name.localeCompare(b.name, "pt-BR") : a.category === "military" ? -1 : 1));
   const comandar = assembled.skills.get("comandar|")?.level ?? 0;
+  // Derivados (p. 106-107), como parcelas: a ficha mostra a conta ao passar o mouse.
+  const attr = (a: Attribute) => ({ label: a, value: num(a) });
+  const derivedParts: CharacterSheet["derivedParts"] = {
+    initiative: [attr("VEL"), attr("MAE"), attr("PER")],
+    defense: [attr("VEL"), attr("AGI"), attr("PER"), ...(defBonus ? [{ label: race.name, value: defBonus }] : [])],
+    armor: [attr("FIS")],
+    willpower: [attr("FIS"), attr("INT")],
+    commandRange: [attr("INT"), { label: "Comandar", value: comandar }],
+  };
 
   const sheet: CharacterSheet = {
     details,
@@ -657,13 +669,8 @@ function evaluate(
     limits: Object.fromEntries(
       ATTRIBUTES.map((a) => [a, attributeLimit(idx, { ...choices, careers: [...picks, ...state.xpCareers] }, a, stageOf(progress))]),
     ) as Record<Attribute, number | null>,
-    derived: {
-      defense: num("VEL") + num("AGI") + num("PER") + defBonus,
-      initiative: num("VEL") + num("MAE") + num("PER"),
-      armor: num("FIS"),
-      willpower: num("FIS") + num("INT"),
-      commandRange: num("INT") + comandar,
-    },
+    derived: Object.fromEntries(Object.entries(derivedParts).map(([k, parts]) => [k, parts.reduce((n, p) => n + p.value, 0)])) as Record<DerivedKey, number>,
+    derivedParts,
     vitality: { FIS: num("FIS"), AGI: num("AGI"), INT: num("INT") },
     skills: skillList,
     otherSkills: [...idx.skills.values()]
@@ -764,27 +771,49 @@ export function spiralStatus(branches: SpiralBranch[], marks: readonly number[])
 // ---------- ações do turno (p. 201) ----------
 
 /** No turno: 2 ações rápidas, ou 1 rápida + 1 de ataque, ou 1 completa. */
-export function validActionsUsed(used: readonly ActionCost[]): boolean {
-  const q = used.filter((c) => c === "quick").length;
-  const a = used.filter((c) => c === "attack").length;
-  const f = used.filter((c) => c === "full").length;
-  if (f > 0) return used.length === 1;
+/**
+ * O que foi gasto no turno: uma ação do turno ("quick", "attack", "full") ou a ação extra que uma habilidade dá só
+ * para uma ação específica ("extra:recarregar"). Ex.: Recarga Rápida dá UMA ação rápida a mais por turno, só para
+ * recarregar; a segunda recarga já gasta uma ação rápida normal.
+ */
+export type TurnSpend = ActionCost | `extra:${string}`;
+const isExtra = (c: TurnSpend): c is `extra:${string}` => c.startsWith("extra:");
+
+/**
+ * Turno válido (p. 201): 2 rápidas, ou 1 rápida + 1 ataque, ou 1 completa. Ações extras de habilidade não contam
+ * nesse limite, mas cada ação só tem quantas extras as habilidades dão (`rows`; sem `rows`, nenhuma).
+ */
+export function validActionsUsed(used: readonly TurnSpend[], rows: readonly ActionRow[] = []): boolean {
+  const base = used.filter((c): c is ActionCost => !isExtra(c));
+  const extras = used.filter(isExtra);
+  if (extras.some((e) => extras.filter((x) => x === e).length > (rows.find((r) => `extra:${r.slug}` === e)?.extra ?? 0))) return false;
+  const q = base.filter((c) => c === "quick").length;
+  const a = base.filter((c) => c === "attack").length;
+  const f = base.filter((c) => c === "full").length;
+  if (f > 0) return base.length === 1;
   return (q === 0 && a === 0) || (q === 1 && a === 0) || (q === 2 && a === 0) || (q === 0 && a === 1) || (q === 1 && a === 1);
 }
 
 /** Dá para gastar mais uma ação deste tipo neste turno? */
-export function canSpend(used: readonly ActionCost[], cost: ActionCost) {
-  return validActionsUsed([...used, cost]);
+export function canSpend(used: readonly TurnSpend[], cost: ActionCost) {
+  return validActionsUsed([...used.filter((c) => !isExtra(c)), cost]);
+}
+
+/** Quantas ações extras desta ação ainda sobram no turno. */
+export function extraLeft(used: readonly TurnSpend[], row: ActionRow) {
+  return row.extra - used.filter((c) => c === `extra:${row.slug}`).length;
 }
 
 export type ActionRow = {
   slug: string;
   name: string;
   cost: ActionCost;
-  /** "free" = uma habilidade ou benefício do personagem faz esta ação não gastar nenhuma ação do turno. */
-  effectiveCost: ActionCost | "free";
+  /** Custo para este personagem (uma habilidade pode baratear, ex.: Besteiro). */
+  effectiveCost: ActionCost;
+  /** Ações extras por turno que só servem para esta ação (uma por habilidade que concede). */
+  extra: number;
   note: string | null;
-  /** Por que o custo é diferente do normal (habilidade que concede, com a restrição do livro). */
+  /** De onde vem a ação extra ou o custo diferente (habilidade, com a restrição do livro). */
   reason: string | null;
 };
 
@@ -793,16 +822,18 @@ export function actionRows(idx: CatalogIndex, owned: { abilities: string[]; bene
   const has = (r: { kind: "ability" | "benefit"; slug: string }) => (r.kind === "ability" ? owned.abilities : owned.benefits).includes(r.slug);
   const nameOfRule = (r: { kind: "ability" | "benefit"; slug: string }) => (r.kind === "ability" ? idx.abilities.get(r.slug)?.name : idx.benefits.get(r.slug)?.name) ?? r.slug;
   return [...idx.actions.values()].map((a) => {
-    const free = a.freeWith.find(has);
+    // Cada habilidade da lista dá UMA ação rápida extra por turno, só para esta ação (não deixa a ação sem custo).
+    const extras = a.freeWith.filter(has);
     const alt = a.altCost?.find(has);
-    const rule = free ?? alt;
+    const reasons = [...extras.map((r) => `${nameOfRule(r)}: +1 ação rápida por turno, ${r.note}`), ...(alt ? [`${nameOfRule(alt)}: ${alt.note}`] : [])];
     return {
       slug: a.slug,
       name: a.name,
       cost: a.cost,
-      effectiveCost: free ? ("free" as const) : alt ? alt.cost : a.cost,
+      effectiveCost: alt ? alt.cost : a.cost,
+      extra: extras.length,
       note: a.note ?? null,
-      reason: rule ? `${nameOfRule(rule)}: ${rule.note}` : null,
+      reason: reasons.length ? reasons.join(" · ") : null,
     };
   });
 }
@@ -826,11 +857,12 @@ export type SkillOption = { skill: string; name: string; specialty: string | nul
 export type AdvanceCandidates = {
   professional: SkillOption[];
   military: SkillOption[];
-  abilities: { slug: string; name: string; param: string | null; freeParam: boolean }[];
+  /** `text`: o que a habilidade faz (para escolher sabendo). */
+  abilities: { slug: string; name: string; param: string | null; freeParam: boolean; text: string }[];
   connections: string[];
   spells: { slug: string; name: string }[];
   attributes: { attribute: Attribute; value: number; max: number }[];
-  benefits: { slug: string; name: string; param: "skill" | "spell" | null; paramOptions: { slug: string; name: string }[] }[];
+  benefits: { slug: string; name: string; text: string; param: "skill" | "spell" | null; paramOptions: { slug: string; name: string }[] }[];
   /** `professional`: perícias profissionais que dá para subir já com a carreira nova (os +2 pontos). */
   careers: { slug: string; name: string; variants: { slug: string; name: string }[]; professional: SkillOption[] }[];
 };
@@ -853,14 +885,16 @@ function candidates(idx: CatalogIndex, st: ProgressState, stage: Stage, withCare
   const skillOptions = (kind: "militarySkills" | "professionalSkills") => {
     const out = new Map<string, SkillOption>();
     const put = (key: string, option: SkillOption) => out.set(key, { ...option, cap: Math.max(option.cap, out.get(key)?.cap ?? 0) });
-    for (const career of careers) {
-      for (const ref of career.progression[kind]) {
+    // Perícias gerais: profissionais que qualquer personagem pode ter, até o máximo do estágio (p. 116).
+    const general = kind === "professionalSkills" ? [...idx.skills.values()].filter((s) => s.category === "general").map((s) => ({ skill: s.slug })) : [];
+    for (const refs of [...careers.map((c) => c.progression[kind]), general]) {
+      for (const ref of refs as { skill: string; specialty?: string | null; maxLevel?: number | null }[]) {
         const def = idx.skills.get(ref.skill);
         if (!def || (kind === "militarySkills" && forbidden.includes(ref.skill))) continue;
         const cap = Math.min(stageMax, ref.maxLevel ?? stageMax);
         const free = def.multiChoice && !ref.specialty;
         // Especialidade livre (Ofício, Conhecimento…): as que o personagem já tem, e uma nova.
-        const specialties = free ? [...st.assembled.skills.values()].filter((s) => s.slug === ref.skill).map((s) => s.specialty) : [ref.specialty];
+        const specialties = free ? [...st.assembled.skills.values()].filter((s) => s.slug === ref.skill).map((s) => s.specialty) : [ref.specialty ?? null];
         for (const specialty of specialties) {
           const key = skillKey(ref.skill, specialty);
           put(key, { skill: ref.skill, name: def.name, specialty, freeSpecialty: false, level: st.assembled.skills.get(key)?.level ?? 0, cap });
@@ -884,7 +918,7 @@ function candidates(idx: CatalogIndex, st: ProgressState, stage: Stage, withCare
       const has = st.assembled.abilities.filter((a) => a.slug === ab.slug);
       if (has.length && !ab.repeatable) continue;
       if (!freeParam && has.some((a) => a.param === param)) continue;
-      abilities.set(`${ab.slug}|${param ?? ""}`, { slug: ab.slug, name: ab.name, param, freeParam });
+      abilities.set(`${ab.slug}|${param ?? ""}`, { slug: ab.slug, name: ab.name, param, freeParam, text: ab.text });
     }
   }
 
@@ -900,7 +934,8 @@ function candidates(idx: CatalogIndex, st: ProgressState, stage: Stage, withCare
   const attributes = ATTRIBUTES.flatMap((a) => {
     const value = st.attrs[a];
     const max = attributeLimit(idx, forLimits, a, stage);
-    return value !== null && max !== null && value < max ? [{ attribute: a, value, max }] : [];
+    // Todos os que o personagem tem (os no máximo também, para a tela mostrar "no máximo"); só sobe quem está abaixo.
+    return value !== null && max !== null ? [{ attribute: a, value, max }] : [];
   });
 
   const ownedBenefits = new Set(st.assembled.benefits.map((b) => b.slug));
@@ -911,7 +946,7 @@ function candidates(idx: CatalogIndex, st: ProgressState, stage: Stage, withCare
       const param = b.slug === "virtuoso" ? ("skill" as const) : b.slug === "estudo-adicional" ? ("spell" as const) : null;
       const paramOptions =
         param === "skill" ? militaryOwned.map((s) => ({ slug: s, name: idx.skills.get(s)?.name ?? s })) : param === "spell" ? spells : [];
-      return { slug: b.slug, name: b.name, param, paramOptions };
+      return { slug: b.slug, name: b.name, text: b.text, param, paramOptions };
     })
     .filter((b) => b.param === null || b.paramOptions.length > 0);
 
@@ -975,7 +1010,7 @@ function applyAdvance(idx: CatalogIndex, st: ProgressState, a: Advance, stage: S
     const b = c.benefits.find((x) => x.slug === a.benefit);
     if (!b) return "benefício de arquétipo indisponível.";
     if (b.param && !b.paramOptions.some((o) => o.slug === a.param)) return `${b.name}: escolha ${b.param === "skill" ? "a perícia militar" : "a magia"}.`;
-    st.assembled.benefits.push({ slug: b.slug, param: a.param ?? null, source: src });
+    st.assembled.benefits.push({ slug: b.slug, param: a.param ?? null, source: `${idx.archetypes.get(st.archetype)?.name ?? st.archetype} · ${src}` });
     if (b.slug === "estudo-adicional" && a.param) st.assembled.spells.push({ slug: a.param, source: "Estudo Adicional" });
     return null;
   };
@@ -984,7 +1019,7 @@ function applyAdvance(idx: CatalogIndex, st: ProgressState, a: Advance, stage: S
     case "professional-points":
       return twoProfessional();
     case "attribute": {
-      const opt = c.attributes.find((x) => x.attribute === a.attribute);
+      const opt = c.attributes.find((x) => x.attribute === a.attribute && x.value < x.max);
       if (!opt) return "atributo no máximo do estágio (ou inválido).";
       st.attrs[opt.attribute] = opt.value + 1;
       return null;
@@ -994,7 +1029,7 @@ function applyAdvance(idx: CatalogIndex, st: ProgressState, a: Advance, stage: S
       if (a.kind === "ability") {
         const opt = c.abilities.find((x) => x.slug === a.ability && (x.freeParam ? !!a.param?.trim() : x.param === (a.param ?? null)));
         if (!opt) return "habilidade indisponível (fora das carreiras, já possuída ou sem pré-requisito).";
-        st.assembled.abilities.push({ slug: opt.slug, param: opt.freeParam ? a.param!.trim() : opt.param, source: src });
+        st.assembled.abilities.push({ slug: opt.slug, param: opt.freeParam ? a.param!.trim() : opt.param, source: `${abilityCareers(idx, st, opt.slug)} · ${src}` });
         return null;
       }
       if (a.kind === "connection") {
@@ -1051,4 +1086,13 @@ export function nextAdvance(idx: CatalogIndex, choices: CharacterChoices, detail
   if (!result.state) return null;
   const stage: Stage = row.table;
   return { row, stage, pendingCount: pending.length, text: idx.grantText[row.grant], options: candidates(idx, result.state, stage, row.grant === "archetype-benefit-or-career") };
+}
+
+/** Carreiras do personagem cuja lista de progressão tem a habilidade (origem mostrada na ficha: "Pistoleiro · XP 4"). */
+function abilityCareers(idx: CatalogIndex, st: ProgressState, slug: string) {
+  const names = [...st.picks, ...st.xpCareers]
+    .map((p) => idx.careers.get(p.career)!)
+    .filter((c) => c.progression.abilities.some((r) => r.ability === slug))
+    .map((c) => c.name);
+  return names.length ? names.join(" / ") : "XP";
 }

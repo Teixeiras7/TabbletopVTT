@@ -25,8 +25,11 @@ export function CharacterWindow({ tableId, view }: { tableId: string; view: Char
 
   return (
     // Fundo igual ao do modal: as abas fixas no topo usam a mesma cor.
-    <main className="min-h-dvh bg-card"><div className="mx-auto max-w-4xl p-5 sm:p-8">
-      <CharacterSheetView key={signature} view={view} tab={tab} onTabChange={setTab} onChanged={notify} onDeleted={() => window.close()} />
+    <main className="min-h-dvh bg-card"><div className="mx-auto w-full max-w-screen-2xl p-5 sm:p-8 lg:px-12">
+      <CharacterSheetView key={signature} view={view} tab={tab} onTabChange={setTab} onChanged={() => {
+          notify();
+          router.refresh(); // esta janela também mostra o que acabou de mudar
+        }} onDeleted={() => window.close()} />
     </div></main>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Search, Sparkles, TrendingUp } from "lucide-react";
+import { ChevronDown, HeartCrack, Search, Sparkles, TrendingUp } from "lucide-react";
+import { INJURIES } from "@/lib/engine/injury";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -14,7 +15,7 @@ const dash = (value: string | number | null) => (value === null || value === "" 
 
 /** Aba Regras: consultas do livro (magias e progressão por XP). */
 export function RegrasPanel({ tableId }: { tableId: string }) {
-  const [open, setOpen] = useState<"magias" | "progressao" | null>(null);
+  const [open, setOpen] = useState<"magias" | "progressao" | "lesoes" | null>(null);
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">Consulte o conteúdo do livro sem sair da mesa.</p>
@@ -25,8 +26,53 @@ export function RegrasPanel({ tableId }: { tableId: string }) {
         <TrendingUp className="size-4" /> Progressão por XP
       </Button>
       {open === "magias" && <SpellsDialog tableId={tableId} onClose={() => setOpen(null)} />}
+      <Button type="button" variant="outline" className="w-full justify-start" onClick={() => setOpen("lesoes")}>
+        <HeartCrack className="size-4" /> Lesões
+      </Button>
       {open === "progressao" && <ProgressionDialog tableId={tableId} onClose={() => setOpen(null)} />}
+      {open === "lesoes" && <InjuriesDialog onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+
+/** Tabela de Lesões (pp. 212-213): o que acontece com quem fica incapacitado. Rola-se pela aba Combate da ficha. */
+function InjuriesDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <Dialog modal={false} open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent floating className="flex h-[min(52rem,92dvh)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <header className="shrink-0 border-b border-border px-6 pt-5 pb-4">
+          <DialogTitle className="text-xl font-semibold tracking-tight">Lesões</DialogTitle>
+          <DialogDescription className="mt-1">
+            Debilitado (sem PV em nenhum aspecto) e ainda assim incapacitado: rola 3d6 na tabela (livro, pp. 212-213). Na ficha, aba
+            Combate, aparece o botão “Rolar lesão”.
+          </DialogDescription>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                <th className="w-14 py-1.5 font-normal">3d6</th>
+                <th className="py-1.5 font-normal">Lesão</th>
+              </tr>
+            </thead>
+            <tbody>
+              {INJURIES.map((i) => (
+                <tr key={i.min} className="border-b border-border align-top last:border-0">
+                  <td className="py-2.5 font-serif text-base font-semibold tabular-nums">{i.min === i.max ? i.min : `${i.min}–${i.max}`}</td>
+                  <td className="py-2.5">
+                    <p className="font-medium">
+                      {i.name}
+                      {i.side && <span className="font-normal text-muted-foreground"> · 1d6: 1-3 {i.side[0]}, 4-6 {i.side[1]}</span>}
+                    </p>
+                    <p className="mt-0.5 text-muted-foreground">{i.text}</p>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

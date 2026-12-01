@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ActionCost } from "@/lib/catalog/schemas";
+import type { TurnSpend } from "@/lib/engine/character";
 import type { CharacterDetails } from "@/lib/engine/character";
 import type { CharacterView } from "@/lib/mesas/characters";
 import { updateCharacterStateAction } from "./character-actions";
@@ -61,7 +61,7 @@ export function CharacterSheetView({
     );
   }
 
-  function persist(patch: { marks?: number[]; actionsUsed?: ActionCost[] }) {
+  function persist(patch: { marks?: number[]; actionsUsed?: TurnSpend[] }) {
     updateCharacterStateAction(view.id, patch).then((r) => {
       setSaveError(!r.ok);
       if (r.ok) onChanged();
@@ -71,13 +71,13 @@ export function CharacterSheetView({
     setMarks(next);
     persist({ marks: next });
   };
-  const changeActions = (next: ActionCost[]) => {
+  const changeActions = (next: TurnSpend[]) => {
     setActionsUsed(next);
     persist({ actionsUsed: next });
   };
 
   return (
-    <Tabs value={tab} onValueChange={onTabChange}>
+    <Tabs value={tab} onValueChange={onTabChange} className="@container">
       <TabsList aria-label="Seções da ficha" className="sticky top-0 z-10 bg-card">
         {SHEET_TABS.filter(([id]) => id !== "magias" || casts).map(([id, label]) => (
           <TabsTrigger key={id} value={id}>
@@ -92,22 +92,22 @@ export function CharacterSheetView({
         </p>
       )}
       <TabsContent value="ficha">
-        <FichaTab view={view} name={details.name} sheet={sheet} imageUrl={imageUrl} marks={marks} onMarks={changeMarks} />
+        <FichaTab view={view} name={details.name} sheet={sheet} imageUrl={imageUrl} />
       </TabsContent>
       <TabsContent value="combate">
-        <CombatTab sheet={sheet} actions={view.actions} marks={marks} onMarks={changeMarks} actionsUsed={actionsUsed} onActionsUsed={changeActions} />
+        <CombatTab characterId={view.id} sheet={sheet} actions={view.actions} marks={marks} onMarks={changeMarks} actionsUsed={actionsUsed} onActionsUsed={changeActions} />
       </TabsContent>
       <TabsContent value="equipamentos">
         <EquipmentTab characterId={view.id} money={view.money} equipment={view.equipment} onChanged={onChanged} />
       </TabsContent>
       <TabsContent value="pericias">
-        <SkillsTab sheet={sheet} />
+        <SkillsTab sheet={sheet} characterId={view.id} />
       </TabsContent>
       <TabsContent value="habilidades">
         <AbilitiesTab sheet={sheet} />
       </TabsContent>
       <TabsContent value="magias">
-        <SpellsTab sheet={sheet} />
+        <SpellsTab sheet={sheet} characterId={view.id} magic={view.magic} onChanged={onChanged} />
       </TabsContent>
       <TabsContent value="notas">
         <NotesTab characterId={view.id} notes={view.notes} onChanged={onChanged} />

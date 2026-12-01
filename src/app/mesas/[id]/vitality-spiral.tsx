@@ -42,7 +42,7 @@ export function VitalitySpiral({
   vitality: Record<SpiralAspect, number>;
   marks: number[];
   onMarks?: (next: number[]) => void;
-  /** Menor, com o resumo em coluna ao lado (aba Ficha). */
+  /** Tamanho fixo, com o resumo em coluna ao lado (aba Combate). */
   compact?: boolean;
   /** Ainda menor e com o resumo embaixo (canto da aba Combate). */
   small?: boolean;
@@ -59,7 +59,7 @@ export function VitalitySpiral({
 
   return (
     <div className={cn(compact && !small ? "flex flex-wrap items-center gap-6" : "space-y-3")}>
-      <svg viewBox="0 0 360 360" role="group" aria-label="Espiral vital" className={cn("w-full", small ? "max-w-60" : compact ? "max-w-80" : "mx-auto max-w-sm")}>
+      <svg viewBox="0 0 360 360" role="group" aria-label="Espiral vital" className={cn(compact && !small ? "w-64 shrink-0" : "w-full", small ? "max-w-60" : !compact && "mx-auto max-w-sm")}>
         {branches.map((b, i) => {
           const start = -90 + i * 60;
           const edge = polar(start, 150);
@@ -128,7 +128,7 @@ export function VitalitySpiral({
         </text>
       </svg>
 
-      <div className={cn("space-y-2", compact && !small && "min-w-44 max-w-xs flex-1")}>
+      <div className={cn("space-y-2", compact && !small && "min-w-40 flex-1")}>
       <ul className={cn("grid gap-1 text-sm", !compact && "sm:grid-cols-3")}>
         {status.aspects.map((a) => (
           <li key={a.aspect} className={cn("rounded-md border px-3 py-1.5", a.weakened ? "border-destructive/60" : "border-border")}>
@@ -138,11 +138,9 @@ export function VitalitySpiral({
                 {a.remaining}/{a.total}
               </span>
             </div>
-            {a.weakened && <div className="text-xs text-destructive">Enfraquecido: {WEAKENED_EFFECT[a.aspect]}</div>}
           </li>
         ))}
       </ul>
-      {status.debilitated && <p className="text-sm font-medium text-destructive">Debilitado: sem pontos de vida em nenhum aspecto.</p>}
       </div>
     </div>
   );

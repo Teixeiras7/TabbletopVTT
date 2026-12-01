@@ -56,7 +56,8 @@ export const gameTableMembers = pgTable(
   ],
 ).enableRLS();
 
-export type ChatRoll = { title: string; total: number; label: string; detail: string };
+/** `dice`: os dados rolados, para marcar falha/sucesso automático e crítico (p. 194). */
+export type ChatRoll = { title: string; total: number; label: string; detail: string; dice?: number[] };
 
 /** Chat da mesa. Só as últimas mensagens ficam (src/lib/mesas/chat.ts apaga as antigas). */
 export const chatMessages = pgTable(
@@ -243,7 +244,8 @@ export const characters = pgTable(
 
 export type CharacterNote = { id: string; title: string; content: string };
 /** Item possuído: da Lista de Preços (`id`) ou de texto (`custom`: bens fora da lista, nome e descrição editáveis). */
-export type InventoryItem = { id: string; qty: number } | { custom: string; name: string; description: string; qty: number };
+/** Item de texto: `price` (CO) quando o Mestre disse quanto vale, para poder vender na Loja. */
+export type InventoryItem = { id: string; qty: number } | { custom: string; name: string; description: string; qty: number; price?: number | null };
 export type Negotiation = { buy?: number; sell?: number };
 
 export const infoKind = pgEnum("tipo_info", ["image", "note"]);

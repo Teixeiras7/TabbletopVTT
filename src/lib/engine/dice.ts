@@ -26,3 +26,14 @@ export function rollDice(
   const rolls = Array.from({ length: count }, () => rollDie(sides, random));
   return { rolls, total: rolls.reduce((sum, roll) => sum + roll, 0) };
 }
+
+/**
+ * Leitura dos dados (p. 194): 1 em todos = falha automática; 6 em todos (2+ dados) = sucesso automático; dois dados
+ * iguais = crítico, que só vale se o teste tiver sucesso. Null: rolagem comum.
+ */
+export function diceOutcome(dice: number[]): "auto-fail" | "auto-success" | "double" | null {
+  if (dice.length === 0) return null;
+  if (dice.every((d) => d === 1)) return "auto-fail";
+  if (dice.length >= 2 && dice.every((d) => d === 6)) return "auto-success";
+  return new Set(dice).size < dice.length ? "double" : null;
+}

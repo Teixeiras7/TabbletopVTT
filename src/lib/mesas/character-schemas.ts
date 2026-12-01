@@ -40,13 +40,15 @@ const itemText = {
   name: z.string().trim().min(1, "Dê um nome ao item.").max(80, "Nome muito longo (máximo 80)."),
   description: z.string().trim().max(2000, "Descrição muito longa (máximo 2000)."),
 };
+/** Valor de venda do item de texto (CO, meia coroa); vazio = sem valor. */
+const itemPrice = z.number().min(0, "Valor inválido.").max(1_000_000).nullable().optional();
 const qty = z.number().int().min(0, "Quantidade inválida.").max(9999, "Quantidade grande demais.");
 
 /** Mudanças no inventário/dinheiro pela aba Equipamentos. `qty` 0 tira o item. */
 export const inventoryOpSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("add-catalog"), id: slug, qty: qty.min(1) }),
-  z.object({ type: z.literal("add-custom"), ...itemText, qty: qty.min(1) }),
-  z.object({ type: z.literal("edit"), key: z.string().max(80), ...itemText }),
+  z.object({ type: z.literal("add-custom"), ...itemText, qty: qty.min(1), price: itemPrice }),
+  z.object({ type: z.literal("edit"), key: z.string().max(80), ...itemText, price: itemPrice }),
   z.object({ type: z.literal("qty"), key: z.string().max(80), qty }),
   z.object({ type: z.literal("money"), money: z.number().min(0, "Dinheiro não pode ser negativo.").max(1_000_000) }),
 ]);
@@ -81,8 +83,11 @@ export const characterIdSchema = z.uuid();
 
 // Estado de jogo (muda na sessão): dano marcado por ramo da espiral vital e ações já gastas no turno.
 export const characterStateSchema = z.object({
+  /** Foco (focalizador) / fadiga (tecelão) e rodadas de exaustão; só o servidor muda (conjurar, ampliar, nova rodada). */
+  magic: z.object({ focus: z.number().int().min(0).max(30), fatigue: z.number().int().min(0).max(60), exhausted: z.number().int().min(0).max(5) }).optional(),
   marks: z.array(z.number().int().min(0).max(10)).length(6).optional(),
-  actionsUsed: z.array(z.enum(["quick", "attack", "full"])).max(2).optional(),
+  // Ações do turno + ações extras de habilidade ("extra:recarregar"); o servidor confere com as ações da ficha.
+  actionsUsed: z.array(z.union([z.enum(["quick", "attack", "full"]), z.templateLiteral(["extra:", z.string().regex(/^[a-z0-9-]{1,60}$/)])])).max(10).optional(),
 });
 
 export const noteSchema = z.object({

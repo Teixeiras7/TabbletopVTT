@@ -1,22 +1,30 @@
 import "server-only";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, gameTableMembers, gameTables, profiles, type CharacterNote, type InventoryItem, type Negotiation } from "@/lib/db/schema";
+import { characters, gameTableMembers, gameTables, profiles, scenes, tokens, type CharacterNote, type InventoryItem, type Negotiation } from "@/lib/db/schema";
 import { getCatalog, getCatalogIndex } from "@/lib/catalog/db";
 import type { Equipment } from "@/lib/catalog/schemas";
 import type { ActionCost } from "@/lib/catalog/schemas";
 import {
   actionRows,
+  canSpend,
   clampMarks,
   evaluateCharacter,
   nextAdvance,
   pendingAdvances,
   spiralBranches,
+  spiralStatus,
   validActionsUsed,
+  type TurnSpend,
   type ActionRow,
   type CharacterDetails,
   type CharacterSheet,
 } from "@/lib/engine/character";
+import { rollDice } from "@/lib/engine/dice";
+import { rollInjury } from "@/lib/engine/injury";
+import type { Attribute } from "@/lib/catalog/schemas";
+import { sendChatMessage, sendChatRolls } from "./chat";
+import { isArcaneShot, newRound, spendMagic, type MagicState, type Tradition } from "@/lib/engine/magic";
 import { addItem, isCatalogItem, itemKey, startingInventory } from "@/lib/engine/inventory";
 import { advanceSchema, characterStateSchema, inventoryOpSchema, choicesSchema, detailsSchema, noteSchema } from "./character-schemas";
 
@@ -170,7 +178,9 @@ export type CharacterView = {
   sheet: CharacterSheet | null;
   /** Dano marcado em cada ramo da espiral vital (6 números). */
   marks: number[];
-  actionsUsed: ActionCost[];
+  actionsUsed: TurnSpend[];
+  /** Foco/fadiga atuais (só para quem conjura). */
+  magic: (MagicState & { tradition: Tradition; arc: number }) | null;
   /** Ações do livro com o custo que valem para este personagem (habilidades que dão ação extra específica). */
   actions: ActionRow[];
   notes: CharacterNote[];
@@ -190,6 +200,8 @@ export type EquipmentRow = {
   category: Equipment["category"] | null;
   details: Equipment["details"];
   sourcePage: number | null;
+  /** Valor de venda do item de texto (CO), se o dono ou o Mestre definiu. */
+  price: number | null;
 };
 
 /** Ficha montada na hora (nada calculado é gravado). Null se não existe, não participa da mesa, ou não é o dono nem o Mestre. */
@@ -205,6 +217,7 @@ export async function getCharacter(characterId: string, userId: string): Promise
   const state = characterStateSchema.safeParse(a.state);
   const marks = sheet ? clampMarks(state.success ? state.data.marks : undefined, spiralBranches(sheet.vitality)) : [0, 0, 0, 0, 0, 0];
   const used = state.success ? (state.data.actionsUsed ?? []) : [];
+  const rows = sheet ? actionRows(idx, { abilities: sheet.abilities.map((x) => x.slug), benefits: sheet.benefits.map((x) => x.slug) }) : [];
   return {
     id: a.id,
     tableId: a.tableId,
@@ -215,16 +228,17 @@ export async function getCharacter(characterId: string, userId: string): Promise
     isMaster: a.isMaster,
     sheet,
     marks,
-    actionsUsed: validActionsUsed(used) ? used : [],
-    actions: sheet ? actionRows(idx, { abilities: sheet.abilities.map((x) => x.slug), benefits: sheet.benefits.map((x) => x.slug) }) : [],
+    actionsUsed: validActionsUsed(used, rows) ? used : [],
+    magic: sheet?.tradition ? { ...magicOf(a.state, sheet.attributes.ARC ?? 0), tradition: sheet.tradition, arc: sheet.attributes.ARC ?? 0 } : null,
+    actions: rows,
     notes: a.notes,
     advance: choices.success && details.success ? nextAdvance(idx, choices.data, details.data, a) : null,
     money: a.money,
     equipment: a.inventory.map((i): EquipmentRow => {
       const item = isCatalogItem(i) ? items.get(i.id) : undefined;
       return isCatalogItem(i)
-        ? { key: i.id, qty: i.qty, custom: false, name: item?.name ?? i.id, description: "", category: item?.category ?? null, details: item?.details ?? null, sourcePage: item?.sourcePage ?? null }
-        : { key: i.custom, qty: i.qty, custom: true, name: i.name, description: i.description, category: null, details: null, sourcePage: null };
+        ? { key: i.id, qty: i.qty, custom: false, name: item?.name ?? i.id, description: "", category: item?.category ?? null, details: item?.details ?? null, sourcePage: item?.sourcePage ?? null, price: null }
+        : { key: i.custom, qty: i.qty, custom: true, name: i.name, description: i.description, category: null, details: null, sourcePage: null, price: i.price ?? null };
     }),
   };
 }
@@ -286,15 +300,17 @@ export async function updateCharacterState(characterId: string, userId: string, 
   const next = characterStateSchema.safeParse(rawState);
   const choices = choicesSchema.safeParse(a.choices);
   if (!next.success || !choices.success) return { ok: false, errors: ["Dados inválidos."] };
-  if (next.data.actionsUsed && !validActionsUsed(next.data.actionsUsed)) return { ok: false, errors: ["Combinação de ações inválida."] };
-
   const details = detailsSchema.parse(a.details);
-  const { sheet } = evaluateCharacter(await getCatalogIndex(), choices.data, details, a);
+  const idx = await getCatalogIndex();
+  const { sheet } = evaluateCharacter(idx, choices.data, details, a);
   if (!sheet) return { ok: false, errors: ["Ficha indisponível."] };
+  const rows = actionRows(idx, { abilities: sheet.abilities.map((x) => x.slug), benefits: sheet.benefits.map((x) => x.slug) });
+  if (next.data.actionsUsed && !validActionsUsed(next.data.actionsUsed, rows)) return { ok: false, errors: ["Combinação de ações inválida."] };
   const previous = characterStateSchema.safeParse(a.state);
   const merged = {
     marks: next.data.marks ? clampMarks(next.data.marks, spiralBranches(sheet.vitality)) : previous.success ? previous.data.marks : undefined,
     actionsUsed: next.data.actionsUsed ?? (previous.success ? previous.data.actionsUsed : undefined),
+    magic: previous.success ? previous.data.magic : undefined, // só o servidor muda foco/fadiga
   };
   await db.update(characters).set({ state: merged }).where(eq(characters.id, characterId));
   return { ok: true, id: characterId };
@@ -345,6 +361,9 @@ export async function deleteCharacter(characterId: string, userId: string): Prom
  * Dono e Mestre mexem no inventário e no dinheiro direto da ficha (o que se acha na aventura, o que se gasta fora
  * da Loja). Itens da Lista de Preços pelo id; itens de texto com nome e descrição livres.
  */
+/** Valor em CO com meia coroa (uma casa); vazio = sem valor. */
+const priceOf = (price: number | null | undefined) => (price == null ? null : Math.round(price * 10) / 10);
+
 export async function editInventory(characterId: string, userId: string, raw: unknown): Promise<CharacterResult> {
   const a = await loadAccess(characterId, userId);
   if (!a || !canManage(a)) return FORBIDDEN;
@@ -360,13 +379,13 @@ export async function editInventory(characterId: string, userId: string, raw: un
     if (!(await getCatalog()).equipment.some((e) => e.slug === o.id)) return { ok: false, errors: ["Item não encontrado na Lista de Preços."] };
     inventory = addItem(inventory, o.id, o.qty);
   } else if (o.type === "add-custom") {
-    inventory = [...inventory, { custom: crypto.randomUUID(), name: o.name, description: o.description, qty: o.qty }];
+    inventory = [...inventory, { custom: crypto.randomUUID(), name: o.name, description: o.description, qty: o.qty, price: priceOf(o.price) }];
   } else {
     if (!inventory.some((i) => itemKey(i) === o.key)) return { ok: false, errors: ["Item não encontrado."] };
     inventory =
       o.type === "qty"
         ? inventory.map((i) => (itemKey(i) === o.key ? { ...i, qty: o.qty } : i)).filter((i) => i.qty > 0)
-        : inventory.map((i) => (!isCatalogItem(i) && i.custom === o.key ? { ...i, name: o.name, description: o.description } : i));
+        : inventory.map((i) => (!isCatalogItem(i) && i.custom === o.key ? { ...i, name: o.name, description: o.description, price: priceOf(o.price) } : i));
   }
   await db.update(characters).set({ inventory }).where(eq(characters.id, characterId));
   return { ok: true, id: characterId };
@@ -390,4 +409,214 @@ export async function chooseAdvance(characterId: string, userId: string, raw: un
   if (errors.length) return { ok: false, errors: errors.map((e) => e.message) };
   await db.update(characters).set({ choices: next, updatedAt: new Date() }).where(eq(characters.id, characterId));
   return { ok: true, id: characterId };
+}
+
+// ---------- rolagem de perícia (clicar no nome, aba Perícias) ----------
+
+/**
+ * Teste de perícia: 2d6 + atributo + nível (p. 194). O total sai da ficha calculada aqui no servidor; a tela só diz qual
+ * perícia e, nas sociais, qual atributo. Sem treino: só o atributo; as que exigem treino não rolam. Vai para o chat.
+ */
+export async function rollSkill(characterId: string, userId: string, pick: { skill: string; specialty: string | null; attribute: Attribute | null }) {
+  const a = await loadAccess(characterId, userId);
+  if (!a || !canManage(a)) return { ok: false as const, error: "Só o dono ou o Mestre rolam por este personagem." };
+  const choices = choicesSchema.safeParse(a.choices);
+  const details = detailsSchema.safeParse(a.details);
+  const sheet = choices.success && details.success ? evaluateCharacter(await getCatalogIndex(), choices.data, details.data, a).sheet : null;
+  if (!sheet) return { ok: false as const, error: "Ficha inválida." };
+
+  const owned = sheet.skills.find((s) => s.slug === pick.skill && s.specialty === pick.specialty);
+  const other = owned ? null : sheet.otherSkills.find((s) => s.slug === pick.skill);
+  if (!owned && !other) return { ok: false as const, error: "Perícia não encontrada." };
+  if (other?.needsTraining) return { ok: false as const, error: `${other.name} exige treino.` };
+
+  const social = (owned?.attribute ?? other!.attribute).toUpperCase().startsWith("SOCIAL");
+  let attrLabel: string;
+  let attrValue: number;
+  if (social) {
+    if (!pick.attribute || sheet.attributes[pick.attribute] == null) return { ok: false as const, error: "Escolha o atributo da perícia social." };
+    attrLabel = pick.attribute;
+    attrValue = sheet.attributes[pick.attribute]!;
+  } else if (owned) {
+    attrLabel = owned.attribute;
+    attrValue = (owned.total ?? owned.level) - owned.level;
+  } else {
+    attrLabel = other!.attributeText;
+    attrValue = other!.base ?? 0;
+  }
+  const level = owned?.level ?? 0;
+  const dice = rollDice({ sides: 6, count: 2 });
+  const total = dice.total + attrValue + level;
+  const name = (owned?.name ?? other!.name) + (pick.specialty ? ` (${pick.specialty})` : "");
+  const detail = `2d6 (${dice.rolls.join(" + ")}) + ${attrLabel} ${attrValue}${level ? ` + nível ${level}` : " (sem treino)"} = ${total}`;
+  await sendChatRolls(a.tableId, userId, [{ title: name, total, label: a.name, detail, dice: dice.rolls }]);
+  return { ok: true as const };
+}
+
+// ---------- lesão (Tabela de Lesões, pp. 212-213) ----------
+
+/** Personagem debilitado (sem PV em nenhum aspecto) rola 3d6 na Tabela de Lesões; o resultado vai para o chat. */
+export async function rollCharacterInjury(characterId: string, userId: string) {
+  const a = await loadAccess(characterId, userId);
+  if (!a || !canManage(a)) return { ok: false as const, error: "Só o dono ou o Mestre rolam por este personagem." };
+  const choices = choicesSchema.safeParse(a.choices);
+  const details = detailsSchema.safeParse(a.details);
+  const sheet = choices.success && details.success ? evaluateCharacter(await getCatalogIndex(), choices.data, details.data, a).sheet : null;
+  const state = characterStateSchema.safeParse(a.state ?? {});
+  if (!sheet) return { ok: false as const, error: "Ficha inválida." };
+  const marks = clampMarks(state.success ? state.data.marks : undefined, spiralBranches(sheet.vitality));
+  if (!spiralStatus(spiralBranches(sheet.vitality), marks).debilitated) return { ok: false as const, error: "Só rola lesão quem está debilitado." };
+  const r = rollInjury();
+  const name = r.side ? `${r.injury.name} (${r.side})` : r.injury.name;
+  await sendChatRolls(a.tableId, userId, [{ title: "Lesão", total: r.total, label: a.name, detail: `3d6 (${r.rolls.join(" + ")}) = ${r.total}: ${name}` }]);
+  return { ok: true as const };
+}
+
+// ---------- magias (aba Magias) ----------
+
+/**
+ * Magia ofensiva: ataque mágico 2d6 + ARC (p. 208; Conjurador de Combate rola 1 dado a mais e descarta o menor) ou
+ * dano 2d6 + POD. Ampliada: +1 dado. Só magias que o personagem conhece; o total é calculado aqui e vai para o chat.
+ * (Foco/fadiga gastos para conjurar e ampliar ainda não são descontados.)
+ */
+export async function rollSpell(characterId: string, userId: string, slug: string, kind: "attack" | "damage", boosted = false) {
+  const a = await loadAccess(characterId, userId);
+  if (!a || !canManage(a)) return { ok: false as const, error: "Só o dono ou o Mestre rolam por este personagem." };
+  const choices = choicesSchema.safeParse(a.choices);
+  const details = detailsSchema.safeParse(a.details);
+  const sheet = choices.success && details.success ? evaluateCharacter(await getCatalogIndex(), choices.data, details.data, a).sheet : null;
+  const known = sheet?.spells.find((s) => s.slug === slug)?.spell;
+  if (!sheet || !known) return { ok: false as const, error: "O personagem não conhece essa magia." };
+  if (known.offensiveText === "N") return { ok: false as const, error: `${known.name} não é ofensiva.` };
+  if (boosted) {
+    const paid = await spendBoost(characterId, userId); // ampliar custa 1 foco/fadiga
+    if (!paid.ok) return paid;
+  }
+
+  if (kind === "damage") {
+    if (typeof known.pod !== "number") return { ok: false as const, error: `${known.name} não tem POD para rolar dano.` };
+    const n = boosted ? 3 : 2;
+    const d = rollDice({ sides: 6, count: n });
+    const total = d.total + known.pod;
+    await sendChatRolls(a.tableId, userId, [
+      { title: `Dano · ${known.name}`, total, label: a.name, detail: `${n}d6${boosted ? " ampliado" : ""} (${d.rolls.join(" + ")}) + POD ${known.pod} = ${total}`, dice: d.rolls },
+    ]);
+    return { ok: true as const };
+  }
+  const arc = sheet.attributes.ARC ?? 0;
+  const combat = sheet.benefits.some((b) => b.slug === "conjurador-de-combate");
+  const keep = boosted ? 3 : 2;
+  const d = rollDice({ sides: 6, count: keep + (combat ? 1 : 0) });
+  const kept = combat ? [...d.rolls].sort((x, y) => y - x).slice(0, keep) : d.rolls;
+  const sum = kept.reduce((n, x) => n + x, 0);
+  const total = sum + arc;
+  const tag = boosted ? " ampliado" : "";
+  const dice = combat ? `${d.rolls.length}d6${tag} (${d.rolls.join(", ")}; sem o menor: ${kept.join(" + ")})` : `${keep}d6${tag} (${d.rolls.join(" + ")})`;
+  await sendChatRolls(a.tableId, userId, [
+    { title: `Ataque mágico · ${known.name}`, total, label: a.name, detail: `${dice} + ARC ${arc} = ${total}`, dice: kept },
+  ]);
+  return { ok: true as const };
+}
+
+// ---------- conjurar e recursos de magia (foco / fadiga) ----------
+
+/** Foco e fadiga atuais (sem registro: foco cheio = ARC, sem fadiga). */
+function magicOf(state: unknown, arc: number): MagicState {
+  const s = characterStateSchema.safeParse(state ?? {});
+  return (s.success && s.data.magic) || { focus: arc, fatigue: 0, exhausted: 0 };
+}
+
+async function saveState(characterId: string, state: unknown, patch: Record<string, unknown>) {
+  const prev = characterStateSchema.safeParse(state ?? {});
+  await db.update(characters).set({ state: { ...(prev.success ? prev.data : {}), ...patch } }).where(eq(characters.id, characterId));
+}
+
+/** Combate em andamento com este personagem na ordem? (então conjurar gasta ação do turno). */
+async function inCombat(characterId: string) {
+  const rows = await db
+    .select({ combat: scenes.combat })
+    .from(tokens)
+    .innerJoin(scenes, eq(tokens.sceneId, scenes.id))
+    .where(eq(tokens.characterId, characterId));
+  return rows.some((r) => r.combat?.order.some((i) => i.characterId === characterId));
+}
+
+async function casterOf(characterId: string, userId: string) {
+  const a = await loadAccess(characterId, userId);
+  if (!a || !canManage(a)) return { error: "Só o dono ou o Mestre usam este personagem." } as const;
+  const choices = choicesSchema.safeParse(a.choices);
+  const details = detailsSchema.safeParse(a.details);
+  const sheet = choices.success && details.success ? evaluateCharacter(await getCatalogIndex(), choices.data, details.data, a).sheet : null;
+  if (!sheet?.tradition) return { error: "O personagem não conjura magias." } as const;
+  const arc = sheet.attributes.ARC ?? 0;
+  return { a, sheet, tradition: sheet.tradition, arc, magic: magicOf(a.state, arc) } as const;
+}
+
+const fatigueCard = (name: string, t: { rolls: number[]; total: number; fatigue: number; passed: boolean }) => ({
+  title: "Teste de fadiga",
+  total: t.total,
+  label: name,
+  detail: `2d6 (${t.rolls.join(" + ")}) = ${t.total} contra fadiga ${t.fatigue}: ${t.passed ? "aguentou" : "EXAUSTO (turno acaba; não conjura na próxima rodada)"}`,
+  dice: t.rolls,
+});
+
+const resourceText = (tradition: Tradition, m: MagicState, arc: number) =>
+  tradition === "focalizador" ? `foco ${m.focus}/${arc}` : `fadiga ${m.fatigue}/${2 * arc}`;
+
+/**
+ * Conjura uma magia conhecida, dentro ou fora do combate: gasta o custo em foco/fadiga (p. 224-226). Em combate,
+ * gasta também a ação rápida do turno, exceto tiro arcano (p. 226). Avisa no chat.
+ */
+export async function castSpell(characterId: string, userId: string, slug: string) {
+  const c = await casterOf(characterId, userId);
+  if ("error" in c) return { ok: false as const, error: c.error };
+  const known = c.sheet.spells.find((s) => s.slug === slug)?.spell;
+  if (!known) return { ok: false as const, error: "O personagem não conhece essa magia." };
+
+  const prev = characterStateSchema.safeParse(c.a.state ?? {});
+  const used = (prev.success && prev.data.actionsUsed) || [];
+  const combat = await inCombat(characterId);
+  const needsAction = combat && !isArcaneShot(slug);
+  if (needsAction && !canSpend(used, "quick")) return { ok: false as const, error: "Sem ação rápida neste turno para conjurar." };
+
+  const r = spendMagic(c.tradition, c.arc, c.magic, known.cost);
+  if (!r.ok) return r;
+  await saveState(characterId, c.a.state, { magic: r.state, ...(needsAction ? { actionsUsed: [...used, "quick"] } : {}) });
+  await sendChatMessage(
+    c.a.tableId,
+    userId,
+    `${c.a.name} conjurou ${known.name} (custo ${known.cost}${known.costVariable ? "+" : ""}; ${resourceText(c.tradition, r.state, c.arc)}${needsAction ? "; ação rápida" : ""}).`,
+  );
+  if (r.test) await sendChatRolls(c.a.tableId, userId, [fatigueCard(c.a.name, r.test)]);
+  return { ok: true as const };
+}
+
+/** Ampliar uma jogada mágica custa 1 foco/fadiga (p. 224-225). Chamado antes de rolar ampliado. */
+export async function spendBoost(characterId: string, userId: string) {
+  const c = await casterOf(characterId, userId);
+  if ("error" in c) return { ok: false as const, error: c.error };
+  const r = spendMagic(c.tradition, c.arc, c.magic, 1);
+  if (!r.ok) return r;
+  await saveState(characterId, c.a.state, { magic: r.state });
+  if (r.test) await sendChatRolls(c.a.tableId, userId, [fatigueCard(c.a.name, r.test)]);
+  return { ok: true as const };
+}
+
+/** Nova rodada (fora do combate, pelo botão; no combate, no início do turno): foco = ARC, fadiga − ARC. */
+export async function magicNewRound(characterId: string, userId: string) {
+  const c = await casterOf(characterId, userId);
+  if ("error" in c) return { ok: false as const, error: c.error };
+  await saveState(characterId, c.a.state, { magic: newRound(c.magic, c.arc) });
+  return { ok: true as const };
+}
+
+/** Início do turno no combate: ações zeradas e rodada de magia (sem checar dono: chamado pelo servidor do combate). */
+export async function startTurnState(characterId: string) {
+  const [row] = await db.select({ state: characters.state, choices: characters.choices, details: characters.details, xp: characters.xp }).from(characters).where(eq(characters.id, characterId)).limit(1);
+  if (!row) return;
+  const choices = choicesSchema.safeParse(row.choices);
+  const details = detailsSchema.safeParse(row.details);
+  const sheet = choices.success && details.success ? evaluateCharacter(await getCatalogIndex(), choices.data, details.data, row).sheet : null;
+  const arc = sheet?.attributes.ARC ?? 0;
+  await saveState(characterId, row.state, { actionsUsed: [], ...(sheet?.tradition ? { magic: newRound(magicOf(row.state, arc), arc) } : {}) });
 }

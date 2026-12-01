@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/lib/mesas/chat";
+import { diceOutcome } from "@/lib/engine/dice";
 
 function formatTime(iso: string) {
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -104,15 +105,27 @@ export function ChatPanel({
 }
 
 /** Modelo das rolagens no chat: quadrado com o título em cima, o total grande e o nome embaixo; o mouse mostra os dados. */
+/** Cor do total e aviso por resultado dos dados (p. 194); rolagem comum fica na cor padrão. */
+const OUTCOME = {
+  "auto-fail": { color: "text-red-500", border: "border-red-500/60", label: "Falha automática" },
+  "auto-success": { color: "text-emerald-500", border: "border-emerald-500/60", label: "Sucesso automático" },
+  double: { color: "text-sky-400", border: "border-sky-400/60", label: "Dados iguais: crítico se tiver sucesso" },
+} as const;
+
 function RollCard({ roll }: { roll: NonNullable<ChatMessage["roll"]> }) {
+  const outcome = roll.dice ? diceOutcome(roll.dice) : null;
+  const style = outcome ? OUTCOME[outcome] : null;
   return (
     <div
       tabIndex={0}
-      aria-label={`${roll.title}, ${roll.label}: ${roll.detail}`}
-      className="group relative inline-flex size-28 flex-col items-center justify-between rounded-lg border border-border bg-muted px-2 py-2.5 text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={`${roll.title}, ${roll.label}: ${roll.detail}${style ? `. ${style.label}` : ""}`}
+      className={cn(
+        "group relative inline-flex size-28 flex-col items-center justify-between rounded-lg border bg-muted px-2 py-2.5 text-center outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        style?.border ?? "border-border",
+      )}
     >
-      <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{roll.title}</span>
-      <span className="font-serif text-4xl leading-none font-semibold text-primary tabular-nums">{roll.total}</span>
+      <span className="w-full truncate text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{roll.title}</span>
+      <span className={cn("font-serif text-4xl leading-none font-semibold tabular-nums", style?.color ?? "text-primary")}>{roll.total}</span>
       <span className="w-full truncate text-xs">{roll.label}</span>
       <span
         role="tooltip"
@@ -120,6 +133,7 @@ function RollCard({ roll }: { roll: NonNullable<ChatMessage["roll"]> }) {
       >
         <span className="text-[11px] tracking-wide text-muted-foreground uppercase">Dados</span>
         <span className="tabular-nums">{roll.detail}</span>
+        {style && <span className={cn("text-[11px] font-medium", style.color)}>{style.label}</span>}
       </span>
     </div>
   );

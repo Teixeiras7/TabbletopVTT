@@ -129,7 +129,7 @@ export function FichasPanel({ api, tableId, currentUserId, isMaster }: { api: Ch
       />
 
       <Dialog modal={false} open={sheetId !== null} onOpenChange={(o) => !o && (setSheetId(null), setNotice(null))}>
-        <DialogContent floating className="flex h-[min(56rem,94dvh)] flex-col gap-3 overflow-hidden p-0 sm:max-w-4xl">
+        <DialogContent floating resizable className="flex h-[min(56rem,94dvh)] flex-col gap-3 overflow-hidden p-0 sm:max-w-4xl">
           <DialogTitle className="sr-only">{sheetReady ? (sheet.value?.name ?? "Ficha") : "Ficha"}</DialogTitle>
           <DialogDescription className="sr-only">Ficha do personagem.</DialogDescription>
           <button

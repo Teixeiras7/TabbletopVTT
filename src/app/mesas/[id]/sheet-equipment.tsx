@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronRight, Minus, Pencil, Plus, Trash2 } from "lucide-react";
+import { Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import { confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import type { EquipmentRow } from "@/lib/mesas/characters";
 import { cn } from "@/lib/utils";
 import { editInventoryAction, listEquipmentNamesAction } from "./character-actions";
 import { ItemDetails } from "./loja-panel";
-import { Section } from "./sheet-ficha";
+import { CARD_GRID, ExpandCard, Section, useOpenSet } from "./sheet-ficha";
 
 const coins = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 type Op = Parameters<typeof editInventoryAction>[1];
@@ -22,8 +22,8 @@ type Op = Parameters<typeof editInventoryAction>[1];
  * Comprar e vender pelo preço do livro: aba Loja.
  */
 export function EquipmentTab({ characterId, money, equipment, onChanged }: { characterId: string; money: number; equipment: EquipmentRow[]; onChanged: () => void }) {
-  const [open, setOpen] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ key: string; name: string; description: string } | null>(null);
+  const [open, toggle] = useOpenSet();
+  const [editing, setEditing] = useState<{ key: string; name: string; description: string; price: string } | null>(null);
   const [adding, setAdding] = useState(false);
   const [moneyDraft, setMoneyDraft] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -92,40 +92,36 @@ export function EquipmentTab({ characterId, money, equipment, onChanged }: { cha
         {equipment.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nenhum equipamento.</p>
         ) : (
-          <ul>
-            {equipment.map((item) => {
-              const expanded = open === item.key;
-              const hasMore = item.custom || !!item.details;
-              return (
-                <li key={item.key} className="border-b border-border">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!hasMore}
-                      aria-expanded={expanded}
-                      onClick={() => setOpen(expanded ? null : item.key)}
-                      className="flex min-w-0 flex-1 items-center gap-2 px-0.5 py-2.5 text-left enabled:hover:text-primary"
-                    >
-                      <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", expanded && "rotate-90", !hasMore && "invisible")} />
-                      <span className="min-w-0 flex-1 truncate font-medium">{item.name}</span>
-                      <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{item.category ? EQUIPMENT_CATEGORIES[item.category] : "Texto"}</span>
-                    </button>
-                    <span className="flex shrink-0 items-center gap-1">
+          <ul className={CARD_GRID}>
+            {equipment.map((item) => (
+              <li key={item.key}>
+                <ExpandCard
+                  open={open.has(item.key)}
+                  onToggle={() => toggle(item.key)}
+                  title={
+                    <>
+                      <span className="block truncate">{item.name}</span>
+                      <span className="block truncate text-xs font-normal text-muted-foreground">{item.category ? EQUIPMENT_CATEGORIES[item.category] : item.price !== null ? `Texto · vale ${coins.format(item.price)} CO` : "Texto"}</span>
+                    </>
+                  }
+                  actions={
+                    <>
                       <Button type="button" size="icon" variant="ghost" className="size-7" disabled={busy} aria-label={`Tirar um ${item.name}`} onClick={() => setQty(item, item.qty - 1)}>
                         <Minus className="size-3.5" />
                       </Button>
-                      <span className="w-7 text-center text-sm tabular-nums">{item.qty}</span>
+                      <span className="w-7 text-center text-sm text-foreground tabular-nums">{item.qty}</span>
                       <Button type="button" size="icon" variant="ghost" className="size-7" disabled={busy} aria-label={`Mais um ${item.name}`} onClick={() => setQty(item, item.qty + 1)}>
                         <Plus className="size-3.5" />
                       </Button>
-                    </span>
-                  </div>
-                  {expanded && !item.custom && item.details && <ItemDetails item={item} />}
-                  {expanded && item.custom && editing?.key !== item.key && (
-                    <div className="space-y-3 pr-0.5 pb-4 pl-6">
+                    </>
+                  }
+                >
+                  {!item.custom && (item.details ? <ItemDetails item={item} /> : <p>Sem detalhes no livro.</p>)}
+                  {item.custom && editing?.key !== item.key && (
+                    <div className="space-y-3">
                       <p className="text-sm whitespace-pre-wrap text-muted-foreground">{item.description || "Sem descrição."}</p>
                       <div className="flex gap-2">
-                        <Button type="button" size="sm" variant="outline" onClick={() => setEditing({ key: item.key, name: item.name, description: item.description })}>
+                        <Button type="button" size="sm" variant="outline" onClick={() => setEditing({ key: item.key, name: item.name, description: item.description, price: item.price === null ? "" : String(item.price) })}>
                           <Pencil className="size-3.5" /> Editar
                         </Button>
                         <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => setQty(item, 0)}>
@@ -134,16 +130,18 @@ export function EquipmentTab({ characterId, money, equipment, onChanged }: { cha
                       </div>
                     </div>
                   )}
-                  {expanded && editing?.key === item.key && (
+                  {item.custom && editing?.key === item.key && (
                     <form
-                      className="space-y-2 pr-0.5 pb-4 pl-6"
+                      className="space-y-2"
                       onSubmit={async (e) => {
                         e.preventDefault();
-                        if (await run({ type: "edit", ...editing })) setEditing(null);
+                        const { price, ...text } = editing;
+                        if (await run({ type: "edit", ...text, price: parsePrice(price) })) setEditing(null);
                       }}
                     >
                       <Input aria-label="Nome do item" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} maxLength={80} autoFocus />
                       <Textarea aria-label="Descrição do item" placeholder="Descrição" value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} maxLength={2000} rows={4} />
+                      <PriceField value={editing.price} onChange={(price) => setEditing({ ...editing, price })} />
                       <div className="flex justify-end gap-2">
                         <Button type="button" size="sm" variant="outline" onClick={() => setEditing(null)}>
                           Cancelar
@@ -154,9 +152,9 @@ export function EquipmentTab({ characterId, money, equipment, onChanged }: { cha
                       </div>
                     </form>
                   )}
-                </li>
-              );
-            })}
+                </ExpandCard>
+              </li>
+            ))}
           </ul>
         )}
       </Section>
@@ -171,6 +169,7 @@ function AddItemForm({ busy, onAdd, onCancel }: { busy: boolean; onAdd: (op: Op)
   const [query, setQuery] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [price, setPrice] = useState("");
   const [qty, setQty] = useState("1");
 
   useEffect(() => {
@@ -185,7 +184,7 @@ function AddItemForm({ busy, onAdd, onCancel }: { busy: boolean; onAdd: (op: Op)
         e.preventDefault();
         const n = Number(qty);
         if (kind === "catalog" && match) onAdd({ type: "add-catalog", id: match.slug, qty: n });
-        if (kind === "custom") onAdd({ type: "add-custom", name, description, qty: n });
+        if (kind === "custom") onAdd({ type: "add-custom", name, description, qty: n, price: parsePrice(price) });
       }}
     >
       <div className="flex gap-1 text-sm">
@@ -210,6 +209,7 @@ function AddItemForm({ busy, onAdd, onCancel }: { busy: boolean; onAdd: (op: Op)
         <>
           <Input placeholder="Nome" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} aria-label="Nome do item" />
           <Textarea placeholder="Descrição (opcional)" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} rows={3} aria-label="Descrição do item" />
+          <PriceField value={price} onChange={setPrice} />
         </>
       )}
       <div className="flex items-center justify-end gap-2">
@@ -225,5 +225,18 @@ function AddItemForm({ busy, onAdd, onCancel }: { busy: boolean; onAdd: (op: Op)
         </Button>
       </div>
     </form>
+  );
+}
+
+/** "12,5" ou "12.5" → 12.5; vazio → sem valor. */
+const parsePrice = (text: string) => (text.trim() === "" ? null : Number(text.replace(",", ".")));
+
+/** Valor de venda do item de texto (o que o Mestre disse que vale); a Loja paga a % de venda sobre ele. */
+function PriceField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="flex items-center gap-2 text-sm text-muted-foreground">
+      Valor (CO)
+      <Input inputMode="decimal" placeholder="sem valor" value={value} onChange={(e) => onChange(e.target.value)} className="h-8 w-28 text-right tabular-nums" />
+    </label>
   );
 }

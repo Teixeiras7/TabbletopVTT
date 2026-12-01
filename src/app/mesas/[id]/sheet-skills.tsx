@@ -6,6 +6,7 @@ import { ATTRIBUTE_LABELS, type CharacterSheet, type SpiralAspect } from "@/lib/
 import { cn } from "@/lib/utils";
 import { Section } from "./sheet-ficha";
 import { ASPECT_COLOR } from "./vitality-spiral";
+import { rollSkillAction } from "./character-actions";
 
 const CATEGORY_LABEL: Record<Skill["category"], string> = { military: "Militares", professional: "Profissionais", general: "Gerais" };
 const ORDER: Skill["category"][] = ["military", "professional", "general"];
@@ -33,8 +34,20 @@ type Row = {
  * Todas as perícias do jogo, com as do personagem marcadas (para saber o que rolar mesmo sem ter a perícia).
  * Sem a perícia: valor do atributo se pode usar sem treino, 0 se exige treino. Social: o jogador escolhe o atributo.
  */
-export function SkillsTab({ sheet }: { sheet: CharacterSheet }) {
+export function SkillsTab({ sheet, characterId }: { sheet: CharacterSheet; characterId: string }) {
   const [social, setSocial] = useState<Record<string, Attribute | "">>({});
+  const [rolling, setRolling] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
+
+  // Clicar no nome rola 2d6 + atributo + nível; o servidor calcula e o cartão vai para o chat.
+  async function roll(r: Row) {
+    const attribute = r.social ? social[r.key] || null : null;
+    if (r.social && !attribute) return setMessage({ error: true, text: `${r.name}: escolha o atributo antes de rolar.` });
+    setRolling(r.key);
+    const result = await rollSkillAction(characterId, { skill: r.slug, specialty: r.specialty, attribute });
+    setRolling(null);
+    setMessage(result.ok ? { error: false, text: `${r.name} rolada: veja no chat.` } : { error: true, text: result.error });
+  }
 
   const rows: Row[] = [
     ...sheet.skills.map((s): Row => ({
@@ -83,10 +96,20 @@ export function SkillsTab({ sheet }: { sheet: CharacterSheet }) {
                 const badge = "flex h-5 w-full items-center justify-center rounded border px-1 text-[10.5px] font-semibold tracking-wide";
                 return (
                   <li key={r.key} className="grid grid-cols-[1fr_2.75rem_4.5rem_1.75rem] items-center gap-2 border-b border-border py-1.5">
-                    <span className={cn("min-w-0 truncate text-sm", r.owned ? "font-semibold" : "text-muted-foreground")}>
+                    <button
+                      type="button"
+                      disabled={(r.needsTraining && !r.owned) || rolling !== null}
+                      onClick={() => roll(r)}
+                      title={r.needsTraining && !r.owned ? "Exige treino" : `Rolar ${r.name}`}
+                      className={cn(
+                        "min-w-0 truncate text-left text-sm decoration-primary/60 underline-offset-4 enabled:hover:text-primary enabled:hover:underline disabled:cursor-default",
+                        r.owned ? "font-semibold" : "text-muted-foreground",
+                        rolling === r.key && "animate-pulse",
+                      )}
+                    >
                       {r.name}
                       {r.specialty && <span className="font-normal text-muted-foreground"> ({r.specialty})</span>}
-                    </span>
+                    </button>
                     <span className="text-right text-[11px] text-primary">{r.owned ? `nív. ${r.level}` : ""}</span>
                     {showSelect ? (
                       // Social: o quadradinho é a própria lista (outra cor); clicar abre a escolha do atributo.
@@ -125,8 +148,14 @@ export function SkillsTab({ sheet }: { sheet: CharacterSheet }) {
           </Section>
         );
       })}
+      {message && (
+        <p role="status" className={cn("text-sm", message.error ? "text-destructive" : "text-primary")}>
+          {message.text}
+        </p>
+      )}
       <p className="text-xs text-muted-foreground">
-        Sem treino, a perícia usa o valor do atributo; as que exigem treino aparecem com “—”. Nas sociais, escolha o atributo.
+        Clique no nome para rolar (2d6 + atributo + nível; o resultado vai para o chat). Sem treino, usa só o atributo; as que
+        exigem treino aparecem com “—”. Nas sociais, escolha o atributo.
       </p>
     </div>
   );

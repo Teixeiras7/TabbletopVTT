@@ -1,10 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { cn } from "@/lib/utils";
-import type { CharacterSheet } from "@/lib/engine/character";
+import type { CharacterSheet, DerivedKey, Stage } from "@/lib/engine/character";
 import type { CharacterView } from "@/lib/mesas/characters";
 import { AttributeDiagram } from "./attribute-diagram";
-import { VitalitySpiral } from "./vitality-spiral";
 
 /** Seção da ficha: título curto em maiúsculas, contagem opcional e uma linha até a borda. */
 export function Section({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
@@ -20,11 +20,96 @@ export function Section({ title, count, children }: { title: string; count?: num
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: React.ReactNode; hint: string }) {
+const DERIVED: { key: DerivedKey; label: string; unit?: string }[] = [
+  { key: "initiative", label: "Iniciativa" },
+  { key: "defense", label: "Defesa" },
+  { key: "armor", label: "Armadura" },
+  { key: "willpower", label: "Vontade" },
+  { key: "commandRange", label: "Comando", unit: "″" },
+];
+
+/** Números derivados; passar o mouse (ou focar) mostra a conta: "VEL 7 + MAE 4 + PER 4 = 15". */
+export function DerivedStats({ sheet, className }: { sheet: CharacterSheet; className?: string }) {
   return (
-    <div className="rounded-lg border border-border px-3 py-2.5 text-center" title={hint}>
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="text-2xl leading-tight font-semibold tabular-nums">{value}</div>
+    <dl className={cn("grid gap-2", className)}>
+      {DERIVED.map(({ key, label, unit = "" }, i) => {
+        const total = sheet.derived[key];
+        const sum = `${sheet.derivedParts[key].map((p) => `${p.label} ${p.value}`).join(" + ")} = ${total}${unit}`;
+        const extra = key === "armor" ? " (+ armadura equipada)" : key === "commandRange" ? ` · ${total * 2} metros` : "";
+        return (
+          <div
+            key={key}
+            tabIndex={0}
+            aria-label={`${label}: ${sum}${extra}`}
+            className="group relative rounded-lg border border-border px-3 py-2.5 text-center outline-none hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="font-serif text-2xl leading-tight font-semibold tabular-nums">
+              {total}
+              {unit}
+            </dd>
+            <span
+              role="tooltip"
+              // Escondida com display:none (não cria rolagem); presa à borda do lado de fora para não vazar do modal.
+              className={cn(
+                "pointer-events-none absolute top-full z-20 mt-1.5 hidden w-max max-w-64 rounded-md border border-border bg-popover px-2.5 py-1.5 text-left text-xs text-popover-foreground tabular-nums shadow-lg group-hover:block group-focus-visible:block",
+                i === 0 ? "left-0" : i === DERIVED.length - 1 || i === 2 ? "right-0" : "left-1/2 -translate-x-1/2",
+              )}
+            >
+              {sum}
+              {extra}
+            </span>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+/** Quais cartões estão abertos (cada um abre e fecha sozinho). */
+export function useOpenSet() {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (key: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  return [open, toggle] as const;
+}
+
+/** Grade dos cartões: 2 colunas (3 na ficha bem larga, ex.: guia separada); mesma altura na linha. */
+export const CARD_GRID = "grid gap-2 @xl:grid-cols-2 @6xl:grid-cols-3"; // pela largura da ficha (@container), não da tela
+
+/**
+ * Cartão padrão da ficha (Habilidades, Ações, Equipamentos): nome e um texto curto à direita; clicar no nome abre ou
+ * fecha o detalhe. `actions` fica à direita, fora da área de clique (ex.: Usar, quantidade).
+ */
+export function ExpandCard({
+  title,
+  aside,
+  open,
+  onToggle,
+  actions,
+  children,
+}: {
+  title: React.ReactNode;
+  aside?: React.ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={cn("flex h-full flex-col rounded-lg border transition-colors", open ? "border-primary/50 bg-accent/30" : "border-border hover:border-primary/50")}>
+      <div className="flex items-center gap-2">
+        <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-w-0 flex-1 items-baseline gap-2 px-3 py-2.5 text-left">
+          <span className="min-w-0 flex-1 font-medium">{title}</span>
+          {aside && <span className="shrink-0 text-[11px] text-muted-foreground">{aside}</span>}
+        </button>
+        {actions && <div className="flex shrink-0 items-center pr-2">{actions}</div>}
+      </div>
+      {open && <div className="px-3 pb-3 text-sm text-muted-foreground">{children}</div>}
     </div>
   );
 }
@@ -41,22 +126,19 @@ export function Avatar({ name, imageUrl, className }: { name: string; imageUrl: 
   );
 }
 
+export const STAGE_LABEL: Record<Stage, string> = { hero: "Herói", veteran: "Veterano", epic: "Épico" };
+
 export function FichaTab({
   view,
   name,
   sheet,
   imageUrl,
-  marks,
-  onMarks,
 }: {
   view: CharacterView;
   name: string;
   sheet: CharacterSheet;
   imageUrl: string | null;
-  marks: number[];
-  onMarks: (next: number[]) => void;
 }) {
-  const { derived } = sheet;
   return (
     <div className="space-y-7">
       <header className="flex items-center gap-4">
@@ -68,31 +150,19 @@ export function FichaTab({
           </p>
           <p className="text-sm text-muted-foreground">{sheet.careers.map((c) => (c.variant ? `${c.name} (${c.variant})` : c.name)).join(" + ")}</p>
           <p className="text-xs text-muted-foreground">
-            Herói · {sheet.xp} XP{view.isMaster && view.ownerName ? ` · Jogador: ${view.ownerName}` : ""}
+            {STAGE_LABEL[sheet.stage]} · {sheet.xp} XP{view.isMaster && view.ownerName ? ` · Jogador: ${view.ownerName}` : ""}
           </p>
         </div>
       </header>
 
-      <div className="grid gap-x-8 gap-y-7 md:grid-cols-[3fr_2fr]">
-        <Section title="Atributos">
+      {/* Mesma faixa do Combate; passar o mouse mostra a conta. */}
+      <DerivedStats sheet={sheet} className="grid-cols-3 sm:grid-cols-5" />
+      {sheet.modifiers.length > 0 && <p className="-mt-4 text-xs text-muted-foreground">{sheet.modifiers.join(" · ")}</p>}
+
+      <Section title="Atributos">
+        <div className="mx-auto max-w-xl">
           <AttributeDiagram attributes={sheet.attributes} limits={sheet.limits} />
-        </Section>
-
-        <Section title="Derivados">
-          <div className="grid grid-cols-3 gap-2">
-            <Stat label="Iniciativa" value={derived.initiative} hint="VEL + MAE + PER" />
-            <Stat label="Defesa" value={derived.defense} hint="VEL + AGI + PER" />
-            <Stat label="Armadura" value={derived.armor} hint="FIS + armadura usada" />
-            <Stat label="Vontade" value={derived.willpower} hint="FIS + INT" />
-            <Stat label="Comando" value={`${derived.commandRange}″`} hint={`INT + Comandar: ${derived.commandRange * 2} metros`} />
-          </div>
-          {sheet.modifiers.length > 0 && <p className="text-xs text-muted-foreground">{sheet.modifiers.join(" · ")}</p>}
-        </Section>
-      </div>
-
-      <Section title="Vitalidade">
-        <VitalitySpiral vitality={sheet.vitality} marks={marks} onMarks={onMarks} compact />
-        <p className="text-xs text-muted-foreground">Clique num círculo para marcar o dano; clique no último marcado para desfazer.</p>
+        </div>
       </Section>
     </div>
   );

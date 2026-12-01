@@ -2,7 +2,8 @@
 
 import { requireUser } from "@/lib/auth/session";
 import { getCatalog, getCatalogForWizard } from "@/lib/catalog/db";
-import type { Catalog } from "@/lib/catalog/schemas";
+import { ATTRIBUTES, type Catalog } from "@/lib/catalog/schemas";
+import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   createCharacter,
@@ -16,6 +17,11 @@ import {
   getManageableTable,
   isTableMember,
   listCharacters,
+  rollSkill,
+  rollCharacterInjury,
+  rollSpell,
+  castSpell,
+  magicNewRound,
   setCharacterImage,
   updateCharacterDetails,
   updateCharacterNote,
@@ -169,4 +175,45 @@ export async function chooseAdvanceAction(characterId: string, advance: unknown)
 export async function listEquipmentNamesAction(): Promise<{ slug: string; name: string }[]> {
   await requireUser();
   return (await getCatalog()).equipment.map((e) => ({ slug: e.slug, name: e.name }));
+}
+
+/** Rola uma perícia do personagem (clicar no nome, aba Perícias); o resultado vai para o chat. */
+export async function rollSkillAction(characterId: string, pick: unknown) {
+  const user = await requireUser();
+  const id = characterIdSchema.safeParse(characterId);
+  const p = z
+    .object({ skill: z.string().max(80), specialty: z.string().max(80).nullable(), attribute: z.enum(ATTRIBUTES).nullable() })
+    .safeParse(pick);
+  if (!id.success || !p.success) return { ok: false as const, error: "Pedido inválido." };
+  return rollSkill(id.data, user.id, p.data);
+}
+
+/** Personagem debilitado rola na Tabela de Lesões; o resultado vai para o chat. */
+export async function rollInjuryAction(characterId: string) {
+  const user = await requireUser();
+  const id = characterIdSchema.safeParse(characterId);
+  return id.success ? rollCharacterInjury(id.data, user.id) : { ok: false as const, error: "Pedido inválido." };
+}
+
+/** Ataque mágico ou dano de uma magia ofensiva conhecida; o resultado vai para o chat. */
+export async function rollSpellAction(characterId: string, slug: string, kind: "attack" | "damage", boosted = false) {
+  const user = await requireUser();
+  const p = z
+    .object({ id: characterIdSchema, slug: z.string().max(80), kind: z.enum(["attack", "damage"]), boosted: z.boolean() })
+    .safeParse({ id: characterId, slug, kind, boosted });
+  return p.success ? rollSpell(p.data.id, user.id, p.data.slug, p.data.kind, p.data.boosted) : { ok: false as const, error: "Pedido inválido." };
+}
+
+/** Conjura uma magia (dentro ou fora do combate), gastando foco/fadiga e, em combate, a ação rápida. */
+export async function castSpellAction(characterId: string, slug: string) {
+  const user = await requireUser();
+  const p = z.object({ id: characterIdSchema, slug: z.string().max(80) }).safeParse({ id: characterId, slug });
+  return p.success ? castSpell(p.data.id, user.id, p.data.slug) : { ok: false as const, error: "Pedido inválido." };
+}
+
+/** Fora do combate: passa a rodada de magia (foco = ARC, fadiga − ARC). */
+export async function magicNewRoundAction(characterId: string) {
+  const user = await requireUser();
+  const id = characterIdSchema.safeParse(characterId);
+  return id.success ? magicNewRound(id.data, user.id) : { ok: false as const, error: "Pedido inválido." };
 }

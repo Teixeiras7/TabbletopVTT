@@ -37,6 +37,7 @@ export function useCharacters({ tableId, initialCharacters }: { tableId: string;
   const afterChange = useCallback(async () => {
     await refresh();
     notify();
+    setChangeCount((n) => n + 1); // a própria ficha aberta também busca de novo (ex.: foco gasto ao conjurar)
   }, [refresh, notify]);
 
   /** Se a ficha já está aberta numa janela separada, traz essa janela para a frente. */

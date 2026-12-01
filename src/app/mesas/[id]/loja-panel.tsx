@@ -470,11 +470,10 @@ function Inventory({
       <p className="px-6 py-6 text-sm text-muted-foreground">Nenhum item ainda. O que for comprado aparece aqui para vender.</p>
     );
   }
-  const prices = new Map(items.map((i) => [i.slug, i.price]));
   return (
     <ul className="h-full overflow-y-auto py-3">
       {character.inventory.map((entry) => {
-        const value = priceWith(prices.get(entry.id) ?? 0, 1, character.rates.sell);
+        const value = priceWith(entry.price, 1, character.rates.sell);
         return (
           <li key={entry.id} className="flex items-center gap-3 px-6 py-1.5 transition-colors hover:bg-accent/40">
             <span className="min-w-0 flex-1 text-sm">
