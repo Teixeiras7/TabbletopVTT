@@ -1,5 +1,7 @@
 import "server-only";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
+import { CHANGED_MEANWHILE, updateIfUnchanged } from "@/lib/db/guarded";
 import { db } from "@/lib/db";
 import { characters, gameTables, type InventoryItem, type Negotiation } from "@/lib/db/schema";
 import { getCatalog, getCatalogIndex } from "@/lib/catalog/db";
@@ -86,19 +88,20 @@ const ok = (id: string): CharacterResult => ({ ok: true, id });
 const fail = (message: string): CharacterResult => ({ ok: false, errors: [message] });
 
 /**
- * Grava a mudança. Com `seen` (dinheiro e inventário lidos antes), só grava se ninguém mudou nada no meio: cliques
- * rápidos em Vender rodam ao mesmo tempo e, sem isso, cada um somava o dinheiro de um item que só existia uma vez.
+ * Grava a mudança só se as colunas que ela mexe ainda forem as lidas em `a` (gravação condicional,
+ * src/lib/db/guarded.ts): cliques rápidos rodam ao mesmo tempo e, sem isso, cada um somava o dinheiro de um item
+ * que só existia uma vez, ou rolava a Negociação duas vezes.
  */
 async function save(
-  id: string,
+  a: Pick<Access, "id" | "money" | "inventory" | "negotiation">,
   change: Partial<{ money: number; inventory: InventoryItem[]; negotiation: Negotiation | null }>,
-  seen?: Pick<Access, "money" | "inventory">,
 ) {
-  const guard = seen
-    ? and(eq(characters.id, id), eq(characters.money, seen.money), sql`${characters.inventory} = ${JSON.stringify(seen.inventory)}::jsonb`)
-    : eq(characters.id, id);
-  const updated = await db.update(characters).set(change).where(guard).returning({ id: characters.id });
-  return updated.length ? ok(id) : fail("O inventário mudou ao mesmo tempo (outra compra ou venda). Tente de novo.");
+  const seen: [PgColumn, unknown][] = [];
+  if ("money" in change) seen.push([characters.money, a.money]);
+  if ("inventory" in change) seen.push([characters.inventory, a.inventory]);
+  if ("negotiation" in change) seen.push([characters.negotiation, a.negotiation]);
+  const saved = await updateIfUnchanged(characters, { column: characters.id, value: a.id }, seen, change);
+  return saved ? ok(a.id) : fail(CHANGED_MEANWHILE);
 }
 
 
@@ -120,6 +123,9 @@ export async function negotiate(characterId: string, userId: string, kind: "buy"
   const roll = rollDice({ sides: 6, count: 2 });
   const total = roll.total + value + level;
   const percent = negotiationRates(total)[kind];
+  // Grava antes de mostrar: dois cliques juntos não rolam duas vezes (só o primeiro grava e vai para o chat).
+  const saved = await save(a, { negotiation: { ...a.negotiation, [kind]: percent } });
+  if (!saved.ok) return saved;
   const result = kind === "buy" ? `paga ${percent}% do preço` : `recebe ${percent}% do preço`;
   const bonus = level ? `${attribute} ${value} + Negociação ${level}` : `${attribute} ${value} (sem treino)`;
   await sendChatRolls(a.tableId, userId, [
@@ -131,14 +137,14 @@ export async function negotiate(characterId: string, userId: string, kind: "buy"
       dice: roll.rolls,
     },
   ]);
-  return save(characterId, { negotiation: { ...a.negotiation, [kind]: percent } });
+  return saved;
 }
 
-/** Fechou a Loja: a próxima negociação é outra rolagem. */
+/** Só o Mestre libera uma nova Negociação (zera a anterior); o jogador não pode rolar de novo até tirar outra %. */
 export async function endNegotiation(characterId: string, userId: string): Promise<CharacterResult> {
   const a = await loadAccess(characterId, userId);
-  if (!a || !canManage(a)) return FORBIDDEN;
-  return a.negotiation ? save(characterId, { negotiation: null }) : ok(characterId);
+  if (!a?.isMaster) return fail("Só o Mestre libera uma nova Negociação.");
+  return a.negotiation ? save(a, { negotiation: null }) : ok(characterId);
 }
 
 export async function buy(characterId: string, userId: string, itemId: string): Promise<CharacterResult> {
@@ -147,7 +153,7 @@ export async function buy(characterId: string, userId: string, itemId: string): 
   if (!item) return fail("Item não encontrado.");
   const cost = priceWith(item.price, 1, a.negotiation?.buy ?? DEFAULT_RATES.buy);
   if (cost > a.money) return fail(`Dinheiro insuficiente (custa ${cost} CO).`);
-  return save(characterId, { money: Math.round((a.money - cost) * 10) / 10, inventory: addItem(a.inventory, item.slug, 1) }, a);
+  return save(a, { money: Math.round((a.money - cost) * 10) / 10, inventory: addItem(a.inventory, item.slug, 1) });
 }
 
 export async function sell(characterId: string, userId: string, itemId: string): Promise<CharacterResult> {
@@ -158,7 +164,7 @@ export async function sell(characterId: string, userId: string, itemId: string):
   if (!owned) return fail("O personagem não tem este item (ou o item de texto está sem valor).");
   const base = isCatalogItem(owned) ? item!.price : owned.price!;
   const gain = priceWith(base, 1, a.negotiation?.sell ?? DEFAULT_RATES.sell);
-  return save(characterId, { money: Math.round((a.money + gain) * 10) / 10, inventory: removeOne(a.inventory, itemId) }, a);
+  return save(a, { money: Math.round((a.money + gain) * 10) / 10, inventory: removeOne(a.inventory, itemId) });
 }
 
 /** Mestre: dar um item de graça. */
@@ -166,14 +172,14 @@ export async function giveItem(characterId: string, userId: string, itemId: stri
   const [a, item] = await Promise.all([loadAccess(characterId, userId), itemById(itemId)]);
   if (!a?.isMaster) return fail("Só o Mestre dá itens.");
   if (!item) return fail("Item não encontrado.");
-  return save(characterId, { inventory: addItem(a.inventory, item.slug, 1) }, a);
+  return save(a, { inventory: addItem(a.inventory, item.slug, 1) });
 }
 
 /** Mestre: tirar um item (sem pagar nada). */
 export async function takeItem(characterId: string, userId: string, itemId: string): Promise<CharacterResult> {
   const a = await loadAccess(characterId, userId);
   if (!a?.isMaster) return fail("Só o Mestre tira itens.");
-  return save(characterId, { inventory: removeOne(a.inventory, itemId) }, a);
+  return save(a, { inventory: removeOne(a.inventory, itemId) });
 }
 
 /** Mestre: definir o dinheiro do personagem. */
@@ -181,5 +187,5 @@ export async function setMoney(characterId: string, userId: string, money: numbe
   const a = await loadAccess(characterId, userId);
   if (!a?.isMaster) return fail("Só o Mestre altera o dinheiro.");
   if (!Number.isFinite(money) || money < 0 || money > 1_000_000) return fail("Valor inválido.");
-  return save(characterId, { money: Math.round(money * 10) / 10 });
+  return save(a, { money: Math.round(money * 10) / 10 });
 }

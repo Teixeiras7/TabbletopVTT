@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { TurnSpend } from "@/lib/engine/character";
 import type { CharacterDetails } from "@/lib/engine/character";
@@ -52,6 +52,10 @@ export function CharacterSheetView({
   const [imageUrl, setImageUrl] = useState(view.imageUrl);
   const [details, setDetails] = useState<CharacterDetails | undefined>(sheet?.details);
   const [saveError, setSaveError] = useState(false);
+  // Fila: cada gravação só sai depois da anterior responder, então cliques rápidos na espiral não disputam entre si
+  // (o servidor recusaria a segunda com "Mudou ao mesmo tempo"). A última resposta traz o estado gravado.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const pending = useRef(0);
 
   if (!sheet || !details) {
     return (
@@ -62,10 +66,18 @@ export function CharacterSheetView({
   }
 
   function persist(patch: { marks?: number[]; actionsUsed?: TurnSpend[] }) {
-    updateCharacterStateAction(view.id, patch).then((r) => {
-      setSaveError(!r.ok);
-      if (r.ok) onChanged();
-    });
+    pending.current++;
+    const send = () =>
+      updateCharacterStateAction(view.id, patch).then((r) => {
+        setSaveError(!r.ok);
+        if (--pending.current > 0) return; // mais cliques na fila: o estado local já está à frente
+        if (r.ok && r.state) {
+          if (r.state.marks) setMarks(r.state.marks);
+          if (r.state.actionsUsed) setActionsUsed(r.state.actionsUsed);
+        }
+        if (r.ok) onChanged();
+      });
+    queue.current = queue.current.then(send, send);
   }
   const changeMarks = (next: number[]) => {
     setMarks(next);

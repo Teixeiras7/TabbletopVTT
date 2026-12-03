@@ -1,4 +1,5 @@
 import "server-only";
+import { CHANGED_MEANWHILE, updateIfUnchanged } from "@/lib/db/guarded";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { characters, gameTables, scenes, tokens } from "@/lib/db/schema";
@@ -52,9 +53,15 @@ async function freeActions(characterId: string | undefined) {
   if (characterId) await startTurnState(characterId);
 }
 
-async function save(sceneId: string, combat: CombatState | null) {
-  await db.update(scenes).set({ combat }).where(eq(scenes.id, sceneId));
+/**
+ * Grava o combate só se ele ainda for o lido (`seen`: rodada, vez e ordem inteiros; null = sem combate). Dois
+ * "Encerrar turno" juntos avançam um turno só; "Encerrar combate" no meio de um turno não é desfeito por ele.
+ */
+async function save(sceneId: string, seen: CombatState | null, combat: CombatState | null) {
+  return updateIfUnchanged(scenes, { column: scenes.id, value: sceneId }, [[scenes.combat, seen]], { combat });
 }
+
+const CHANGED = { ok: false as const, error: CHANGED_MEANWHILE };
 
 export async function startCombat(sceneId: string, userId: string): Promise<Result> {
   const scene = await sceneInfo(sceneId);
@@ -64,7 +71,7 @@ export async function startCombat(sceneId: string, userId: string): Promise<Resu
   if (fighters.length === 0) return { ok: false, error: "Coloque os personagens no mapa antes de iniciar." };
   const order = rollInitiative(fighters);
   const state: CombatState = { round: 1, turn: 0, order };
-  await save(sceneId, state);
+  if (!(await save(sceneId, null, state))) return { ok: false, error: "O combate já começou." }; // só um início vale
   await freeActions(order[0]?.characterId);
   await sendChatRolls(scene.tableId, userId, initiativeCards(order));
   return { ok: true };
@@ -84,11 +91,8 @@ export async function endTurn(sceneId: string, userId: string): Promise<Result> 
   const lastOfRound = scene.combat.turn >= scene.combat.order.length - 1;
   const joining = lastOfRound && newcomers.length ? rollInitiative(newcomers) : [];
   const next = nextTurn(scene.combat, new Set(fighters.map((f) => f.characterId)), joining);
-  if (next.order.length === 0) {
-    await save(sceneId, null);
-    return { ok: true };
-  }
-  await save(sceneId, next);
+  if (next.order.length === 0) return (await save(sceneId, scene.combat, null)) ? { ok: true } : CHANGED;
+  if (!(await save(sceneId, scene.combat, next))) return CHANGED;
   await freeActions(next.order[next.turn]?.characterId);
   await sendChatRolls(scene.tableId, userId, initiativeCards(joining));
   return { ok: true };
@@ -97,7 +101,7 @@ export async function endTurn(sceneId: string, userId: string): Promise<Result> 
 export async function endCombat(sceneId: string, userId: string): Promise<Result> {
   const scene = await sceneInfo(sceneId);
   if (!scene || scene.ownerId !== userId) return { ok: false, error: "Só o Mestre encerra o combate." };
-  await save(sceneId, null);
-  return { ok: true };
+  if (!scene.combat) return { ok: true };
+  return (await save(sceneId, scene.combat, null)) ? { ok: true } : CHANGED;
 }
 

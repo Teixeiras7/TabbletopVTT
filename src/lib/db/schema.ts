@@ -57,6 +57,9 @@ export const gameTableMembers = pgTable(
 ).enableRLS();
 
 /** `dice`: os dados rolados, para marcar falha/sucesso automático e crítico (p. 194). */
+/** Edição manual registrada no chat: personagem, campo e o valor de ANTES da primeira mudança da sequência. */
+export type ManualLog = { character: string; field: string; from: string };
+
 export type ChatRoll = { title: string; total: number; label: string; detail: string; dice?: number[] };
 
 /** Chat da mesa. Só as últimas mensagens ficam (src/lib/mesas/chat.ts apaga as antigas). */
@@ -70,6 +73,8 @@ export const chatMessages = pgTable(
     content: text("texto").notNull(),
     /** Rolagem (cartão no chat: título, total, nome, detalhe dos dados). `texto` guarda a versão em texto. */
     roll: jsonb("rolagem").$type<ChatRoll>(),
+    /** Registro de edição manual do jogador: junta mudanças seguidas do mesmo campo numa linha (src/lib/mesas/chat.ts). */
+    log: jsonb("registro").$type<ManualLog>(),
     createdAt: createdAt(),
   },
   (t) => [

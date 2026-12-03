@@ -23,7 +23,8 @@ import {
 import { rollDice } from "@/lib/engine/dice";
 import { rollInjury } from "@/lib/engine/injury";
 import type { Attribute } from "@/lib/catalog/schemas";
-import { sendChatMessage, sendChatRolls } from "./chat";
+import { logManualChange, sendChatMessage, sendChatRolls } from "./chat";
+import { CHANGED_MEANWHILE, updateIfUnchanged } from "@/lib/db/guarded";
 import { isArcaneShot, newRound, spendMagic, type MagicState, type Tradition } from "@/lib/engine/magic";
 import { addItem, isCatalogItem, itemKey, startingInventory } from "@/lib/engine/inventory";
 import { advanceSchema, characterStateSchema, inventoryOpSchema, choicesSchema, detailsSchema, noteSchema } from "./character-schemas";
@@ -44,7 +45,13 @@ export type CharacterSummary = {
   careers: string[];
 };
 
-export type CharacterResult = { ok: true; id: string } | { ok: false; errors: string[] };
+/** `state`: o estado gravado (marcas e ações), devolvido para o cliente seguir dele (fila de gravações). */
+export type CharacterResult = { ok: true; id: string; state?: { marks?: number[]; actionsUsed?: TurnSpend[] } } | { ok: false; errors: string[] };
+
+const CHANGED: CharacterResult = { ok: false, errors: [CHANGED_MEANWHILE] };
+const byId = (characterId: string) => ({ column: characters.id, value: characterId });
+/** Edição manual feita pelo jogador (não pelo Mestre): vai para o chat. */
+const isPlayerEdit = (a: Access) => a.isOwner && !a.isMaster;
 
 export async function isTableMember(tableId: string, userId: string) {
   const [row] = await db
@@ -312,8 +319,14 @@ export async function updateCharacterState(characterId: string, userId: string, 
     actionsUsed: next.data.actionsUsed ?? (previous.success ? previous.data.actionsUsed : undefined),
     magic: previous.success ? previous.data.magic : undefined, // só o servidor muda foco/fadiga
   };
-  await db.update(characters).set({ state: merged }).where(eq(characters.id, characterId));
-  return { ok: true, id: characterId };
+  if (!(await updateIfUnchanged(characters, byId(characterId), [[characters.state, a.state]], { state: merged }))) return CHANGED;
+  // Marcar dano na espiral é edição manual; gastar ação pelos botões do combate não vai para o chat.
+  const total = (m: number[] | undefined) => (m ?? []).reduce((n, x) => n + x, 0);
+  const before = total(previous.success ? previous.data.marks : undefined);
+  if (next.data.marks && isPlayerEdit(a) && total(merged.marks) !== before) {
+    await logManualChange(a.tableId, userId, { characterId, characterName: a.name, field: "marcas", label: "marcas de dano", from: String(before), to: String(total(merged.marks)) });
+  }
+  return { ok: true, id: characterId, state: { marks: merged.marks, actionsUsed: merged.actionsUsed } };
 }
 
 // ---------- notas (lista dentro do próprio personagem) ----------
@@ -323,7 +336,7 @@ async function editNotes(characterId: string, userId: string, change: (notes: Ch
   if (!a || !canManage(a)) return FORBIDDEN;
   const next = change(a.notes);
   if (typeof next === "string") return { ok: false, errors: [next] };
-  await db.update(characters).set({ notes: next }).where(eq(characters.id, characterId));
+  if (!(await updateIfUnchanged(characters, byId(characterId), [[characters.notes, a.notes]], { notes: next }))) return CHANGED;
   return { ok: true, id: characterId };
 }
 
@@ -370,26 +383,51 @@ export async function editInventory(characterId: string, userId: string, raw: un
   const op = inventoryOpSchema.safeParse(raw);
   if (!op.success) return { ok: false, errors: op.error.issues.map((i) => i.message) };
   const o = op.data;
+  const log = (field: string, label: string, from: string, to: string) =>
+    isPlayerEdit(a) ? logManualChange(a.tableId, userId, { characterId, characterName: a.name, field, label, from, to }) : undefined;
   if (o.type === "money") {
-    await db.update(characters).set({ money: Math.round(o.money * 10) / 10 }).where(eq(characters.id, characterId));
+    const money = Math.round(o.money * 10) / 10;
+    if (!(await updateIfUnchanged(characters, byId(characterId), [[characters.money, a.money]], { money }))) return CHANGED;
+    await log("dinheiro", "dinheiro", `${coinText(a.money)} CO`, `${coinText(money)} CO`);
     return { ok: true, id: characterId };
   }
+  const changes: [field: string, label: string, from: string, to: string][] = [];
+  const qtyText = (n: number) => (n > 0 ? `×${n}` : "removido");
   let inventory = a.inventory;
+  const names = new Map((await getCatalog()).equipment.map((e) => [e.slug, e.name]));
+  const nameOf = (i: InventoryItem) => (isCatalogItem(i) ? (names.get(i.id) ?? i.id) : i.name);
   if (o.type === "add-catalog") {
-    if (!(await getCatalog()).equipment.some((e) => e.slug === o.id)) return { ok: false, errors: ["Item não encontrado na Lista de Preços."] };
+    if (!names.has(o.id)) return { ok: false, errors: ["Item não encontrado na Lista de Preços."] };
+    const had = inventory.find((i) => isCatalogItem(i) && i.id === o.id)?.qty ?? 0;
     inventory = addItem(inventory, o.id, o.qty);
+    changes.push([`item:${o.id}`, names.get(o.id)!, qtyText(had), qtyText(had + o.qty)]);
   } else if (o.type === "add-custom") {
-    inventory = [...inventory, { custom: crypto.randomUUID(), name: o.name, description: o.description, qty: o.qty, price: priceOf(o.price) }];
+    const key = crypto.randomUUID();
+    inventory = [...inventory, { custom: key, name: o.name, description: o.description, qty: o.qty, price: priceOf(o.price) }];
+    changes.push([`item:${key}`, o.name, qtyText(0), qtyText(o.qty)]);
+    if (priceOf(o.price) !== null) changes.push([`preco:${key}`, `valor de ${o.name}`, "sem valor", priceText(priceOf(o.price))]);
   } else {
-    if (!inventory.some((i) => itemKey(i) === o.key)) return { ok: false, errors: ["Item não encontrado."] };
-    inventory =
-      o.type === "qty"
-        ? inventory.map((i) => (itemKey(i) === o.key ? { ...i, qty: o.qty } : i)).filter((i) => i.qty > 0)
-        : inventory.map((i) => (!isCatalogItem(i) && i.custom === o.key ? { ...i, name: o.name, description: o.description, price: priceOf(o.price) } : i));
+    const item = inventory.find((i) => itemKey(i) === o.key);
+    if (!item) return { ok: false, errors: ["Item não encontrado."] };
+    if (o.type === "qty") {
+      inventory = inventory.map((i) => (itemKey(i) === o.key ? { ...i, qty: o.qty } : i)).filter((i) => i.qty > 0);
+      changes.push([`item:${o.key}`, nameOf(item), qtyText(item.qty), qtyText(o.qty)]);
+    } else {
+      if (isCatalogItem(item)) return { ok: false, errors: ["Só itens de texto podem ser editados."] };
+      const price = priceOf(o.price);
+      inventory = inventory.map((i) => (!isCatalogItem(i) && i.custom === o.key ? { ...i, name: o.name, description: o.description, price } : i));
+      if (item.name !== o.name) changes.push([`nome:${o.key}`, "nome do item", item.name, o.name]);
+      if ((item.price ?? null) !== price) changes.push([`preco:${o.key}`, `valor de ${o.name}`, priceText(item.price ?? null), priceText(price)]);
+      if (item.description !== o.description) changes.push([`desc:${o.key}`, `descrição de ${o.name}:`, "antiga", "nova"]);
+    }
   }
-  await db.update(characters).set({ inventory }).where(eq(characters.id, characterId));
+  if (!(await updateIfUnchanged(characters, byId(characterId), [[characters.inventory, a.inventory]], { inventory }))) return CHANGED;
+  for (const [field, label, from, to] of changes) await log(field, label, from, to);
   return { ok: true, id: characterId };
 }
+
+const coinText = (n: number) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(n);
+const priceText = (price: number | null) => (price === null ? "sem valor" : `${coinText(price)} CO`);
 
 // ---------- progressão por XP ----------
 
@@ -407,7 +445,7 @@ export async function chooseAdvance(characterId: string, userId: string, raw: un
   const next = { ...choices.data, advances: [...(choices.data.advances ?? []), advance.data] };
   const { errors } = evaluateCharacter(idx, next, details.data, a);
   if (errors.length) return { ok: false, errors: errors.map((e) => e.message) };
-  await db.update(characters).set({ choices: next, updatedAt: new Date() }).where(eq(characters.id, characterId));
+  if (!(await updateIfUnchanged(characters, byId(characterId), [[characters.choices, a.choices]], { choices: next, updatedAt: new Date() }))) return CHANGED;
   return { ok: true, id: characterId };
 }
 
@@ -476,8 +514,8 @@ export async function rollCharacterInjury(characterId: string, userId: string) {
 
 /**
  * Magia ofensiva: ataque mágico 2d6 + ARC (p. 208; Conjurador de Combate rola 1 dado a mais e descarta o menor) ou
- * dano 2d6 + POD. Ampliada: +1 dado. Só magias que o personagem conhece; o total é calculado aqui e vai para o chat.
- * (Foco/fadiga gastos para conjurar e ampliar ainda não são descontados.)
+ * dano 2d6 + POD. Ampliada: +1 dado e custa 1 foco/fadiga, cobrado só depois de tudo validado. Só magias que o
+ * personagem conhece; o total é calculado aqui e vai para o chat.
  */
 export async function rollSpell(characterId: string, userId: string, slug: string, kind: "attack" | "damage", boosted = false) {
   const a = await loadAccess(characterId, userId);
@@ -488,13 +526,13 @@ export async function rollSpell(characterId: string, userId: string, slug: strin
   const known = sheet?.spells.find((s) => s.slug === slug)?.spell;
   if (!sheet || !known) return { ok: false as const, error: "O personagem não conhece essa magia." };
   if (known.offensiveText === "N") return { ok: false as const, error: `${known.name} não é ofensiva.` };
+  if (kind === "damage" && typeof known.pod !== "number") return { ok: false as const, error: `${known.name} não tem POD para rolar dano.` };
   if (boosted) {
     const paid = await spendBoost(characterId, userId); // ampliar custa 1 foco/fadiga
     if (!paid.ok) return paid;
   }
 
-  if (kind === "damage") {
-    if (typeof known.pod !== "number") return { ok: false as const, error: `${known.name} não tem POD para rolar dano.` };
+  if (kind === "damage" && typeof known.pod === "number") {
     const n = boosted ? 3 : 2;
     const d = rollDice({ sides: 6, count: n });
     const total = d.total + known.pod;
@@ -526,19 +564,21 @@ function magicOf(state: unknown, arc: number): MagicState {
   return (s.success && s.data.magic) || { focus: arc, fatigue: 0, exhausted: 0 };
 }
 
+/** Grava o estado só se ele ainda for o que foi lido (`state`); false = outra mudança chegou antes. */
 async function saveState(characterId: string, state: unknown, patch: Record<string, unknown>) {
   const prev = characterStateSchema.safeParse(state ?? {});
-  await db.update(characters).set({ state: { ...(prev.success ? prev.data : {}), ...patch } }).where(eq(characters.id, characterId));
+  return updateIfUnchanged(characters, byId(characterId), [[characters.state, state]], { state: { ...(prev.success ? prev.data : {}), ...patch } });
 }
 
-/** Combate em andamento com este personagem na ordem? (então conjurar gasta ação do turno). */
-async function inCombat(characterId: string) {
+/** O personagem está num combate em andamento? E é a vez dele? (conjurar em combate só na própria vez). */
+async function combatStatus(characterId: string) {
   const rows = await db
     .select({ combat: scenes.combat })
     .from(tokens)
     .innerJoin(scenes, eq(tokens.sceneId, scenes.id))
     .where(eq(tokens.characterId, characterId));
-  return rows.some((r) => r.combat?.order.some((i) => i.characterId === characterId));
+  const combat = rows.map((r) => r.combat).find((c) => c?.order.some((i) => i.characterId === characterId));
+  return { inCombat: !!combat, myTurn: combat?.order[combat.turn]?.characterId === characterId };
 }
 
 async function casterOf(characterId: string, userId: string) {
@@ -575,13 +615,17 @@ export async function castSpell(characterId: string, userId: string, slug: strin
 
   const prev = characterStateSchema.safeParse(c.a.state ?? {});
   const used = (prev.success && prev.data.actionsUsed) || [];
-  const combat = await inCombat(characterId);
-  const needsAction = combat && !isArcaneShot(slug);
+  const { inCombat, myTurn } = await combatStatus(characterId);
+  // Em combate só na própria vez (tiro arcano também: é conjurado no turno em que terá efeito, p. 226).
+  if (inCombat && !myTurn) return { ok: false as const, error: "Em combate, só dá para conjurar na vez do personagem." };
+  const needsAction = inCombat && !isArcaneShot(slug);
   if (needsAction && !canSpend(used, "quick")) return { ok: false as const, error: "Sem ação rápida neste turno para conjurar." };
 
   const r = spendMagic(c.tradition, c.arc, c.magic, known.cost);
   if (!r.ok) return r;
-  await saveState(characterId, c.a.state, { magic: r.state, ...(needsAction ? { actionsUsed: [...used, "quick"] } : {}) });
+  if (!(await saveState(characterId, c.a.state, { magic: r.state, ...(needsAction ? { actionsUsed: [...used, "quick"] } : {}) }))) {
+    return { ok: false as const, error: CHANGED_MEANWHILE };
+  }
   await sendChatMessage(
     c.a.tableId,
     userId,
@@ -597,7 +641,7 @@ export async function spendBoost(characterId: string, userId: string) {
   if ("error" in c) return { ok: false as const, error: c.error };
   const r = spendMagic(c.tradition, c.arc, c.magic, 1);
   if (!r.ok) return r;
-  await saveState(characterId, c.a.state, { magic: r.state });
+  if (!(await saveState(characterId, c.a.state, { magic: r.state }))) return { ok: false as const, error: CHANGED_MEANWHILE };
   if (r.test) await sendChatRolls(c.a.tableId, userId, [fatigueCard(c.a.name, r.test)]);
   return { ok: true as const };
 }
@@ -606,17 +650,22 @@ export async function spendBoost(characterId: string, userId: string) {
 export async function magicNewRound(characterId: string, userId: string) {
   const c = await casterOf(characterId, userId);
   if ("error" in c) return { ok: false as const, error: c.error };
-  await saveState(characterId, c.a.state, { magic: newRound(c.magic, c.arc) });
+  // No combate a rodada de magia passa sozinha no início do turno; o botão é só para fora do combate.
+  if ((await combatStatus(characterId)).inCombat) return { ok: false as const, error: "Em combate, foco e fadiga se renovam no início do turno." };
+  if (!(await saveState(characterId, c.a.state, { magic: newRound(c.magic, c.arc) }))) return { ok: false as const, error: CHANGED_MEANWHILE };
   return { ok: true as const };
 }
 
 /** Início do turno no combate: ações zeradas e rodada de magia (sem checar dono: chamado pelo servidor do combate). */
 export async function startTurnState(characterId: string) {
-  const [row] = await db.select({ state: characters.state, choices: characters.choices, details: characters.details, xp: characters.xp }).from(characters).where(eq(characters.id, characterId)).limit(1);
-  if (!row) return;
-  const choices = choicesSchema.safeParse(row.choices);
-  const details = detailsSchema.safeParse(row.details);
-  const sheet = choices.success && details.success ? evaluateCharacter(await getCatalogIndex(), choices.data, details.data, row).sheet : null;
-  const arc = sheet?.attributes.ARC ?? 0;
-  await saveState(characterId, row.state, { actionsUsed: [], ...(sheet?.tradition ? { magic: newRound(magicOf(row.state, arc), arc) } : {}) });
+  // Tenta de novo se o jogador gravou o estado no meio (ex.: marcou dano): o início do turno sempre precisa valer.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const [row] = await db.select({ state: characters.state, choices: characters.choices, details: characters.details, xp: characters.xp }).from(characters).where(eq(characters.id, characterId)).limit(1);
+    if (!row) return;
+    const choices = choicesSchema.safeParse(row.choices);
+    const details = detailsSchema.safeParse(row.details);
+    const sheet = choices.success && details.success ? evaluateCharacter(await getCatalogIndex(), choices.data, details.data, row).sheet : null;
+    const arc = sheet?.attributes.ARC ?? 0;
+    if (await saveState(characterId, row.state, { actionsUsed: [], ...(sheet?.tradition ? { magic: newRound(magicOf(row.state, arc), arc) } : {}) })) return;
+  }
 }

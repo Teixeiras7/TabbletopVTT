@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, gt, notInArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { chatMessages, gameTableMembers, gameTables, profiles, type ChatRoll } from "@/lib/db/schema";
+import { chatMessages, gameTableMembers, gameTables, profiles, type ChatRoll, type ManualLog } from "@/lib/db/schema";
 
 // Mesma regra do resto de mesas/: o backend usa a conexão privilegiada (ignora
 // RLS), então "é participante?" e "é o Mestre?" são checados aqui.
@@ -65,7 +65,43 @@ export async function sendChatRolls(tableId: string, userId: string, rolls: Chat
   await sendChatRows(tableId, userId, rolls.map((roll) => ({ content: `${roll.title} — ${roll.label}: ${roll.detail}`, roll })));
 }
 
-async function sendChatRows(tableId: string, userId: string, rows: { content: string; roll: ChatRoll | null }[]) {
+/**
+ * Edição manual do jogador no chat ("Thomas: dinheiro 150 → 300 CO"). Mudanças seguidas no mesmo campo, com até 2 s
+ * entre uma e outra, viram uma linha só: a anterior é trocada, mantendo o valor de antes da primeira. Voltou ao que
+ * era? Nenhuma linha. Feito no servidor, então o "de" não depende do navegador.
+ */
+export async function logManualChange(
+  tableId: string,
+  userId: string,
+  change: { characterId: string; characterName: string; field: string; label: string; from: string; to: string },
+) {
+  const [previous] = await db
+    .select({ id: chatMessages.id, log: chatMessages.log })
+    .from(chatMessages)
+    .where(
+      and(
+        eq(chatMessages.tableId, tableId),
+        eq(chatMessages.authorId, userId),
+        sql`${chatMessages.log}->>'character' = ${change.characterId}`,
+        sql`${chatMessages.log}->>'field' = ${change.field}`,
+        sql`${chatMessages.createdAt} > now() - interval '2 seconds'`,
+      ),
+    )
+    .orderBy(desc(chatMessages.createdAt))
+    .limit(1);
+  const from = previous?.log?.from ?? change.from;
+  if (previous) await db.delete(chatMessages).where(eq(chatMessages.id, previous.id));
+  if (from === change.to) return;
+  await sendChatRows(tableId, userId, [
+    {
+      content: `${change.characterName}: ${change.label} ${from} → ${change.to}`,
+      roll: null,
+      log: { character: change.characterId, field: change.field, from },
+    },
+  ]);
+}
+
+async function sendChatRows(tableId: string, userId: string, rows: { content: string; roll: ChatRoll | null; log?: ManualLog }[]) {
   const [author] = await db
     .select({ displayName: profiles.displayName })
     .from(gameTableMembers)
@@ -76,7 +112,7 @@ async function sendChatRows(tableId: string, userId: string, rows: { content: st
 
   const inserted = await db
     .insert(chatMessages)
-    .values(rows.map((r) => ({ tableId, authorId: userId, authorName: author.displayName, content: r.content, roll: r.roll })))
+    .values(rows.map((r) => ({ tableId, authorId: userId, authorName: author.displayName, content: r.content, roll: r.roll, log: r.log ?? null })))
     .returning();
   const newest = db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.tableId, tableId)).orderBy(desc(chatMessages.createdAt)).limit(CHAT_LIMIT);
   await db.delete(chatMessages).where(and(eq(chatMessages.tableId, tableId), notInArray(chatMessages.id, newest)));

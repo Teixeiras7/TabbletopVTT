@@ -61,9 +61,10 @@ function ShopDialog({ tableId, onClose }: { tableId: string; onClose: () => void
 
   const character = view?.characters.find((c) => c.id === characterId) ?? view?.characters[0] ?? null;
 
-  // A rolagem de Negociação vale enquanto a Loja está aberta; ao fechar, a próxima é outra rolagem.
+  // A rolagem de Negociação vale enquanto a Loja está aberta; o Mestre, ao fechar, libera a próxima rolagem.
+  // O jogador fechar não zera nada (senão rolaria de novo até tirar uma % boa).
   function close() {
-    for (const c of view?.characters ?? []) if (c.negotiated.buy || c.negotiated.sell) void endNegotiationAction(c.id);
+    if (view?.isMaster) for (const c of view.characters) if (c.negotiated.buy || c.negotiated.sell) void endNegotiationAction(c.id);
     onClose();
   }
 
