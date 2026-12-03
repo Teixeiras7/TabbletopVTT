@@ -32,13 +32,14 @@ import {
   type Dossier,
 } from "@/lib/mesas/characters";
 import { characterIdSchema } from "@/lib/mesas/character-schemas";
-import { imageFileError, mesaIdSchema } from "@/lib/mesas/schemas";
+import { mesaIdSchema } from "@/lib/mesas/schemas";
+import { IMAGE_KINDS } from "@/lib/mesas/images";
+import { readImage, removeFolder, storagePath, uploadImage } from "@/lib/mesas/storage";
 
 // O cliente só apresenta opções e envia escolhas; quem decide se são válidas, e quem pode ver ou alterar
 // o quê, é o backend com o usuário da sessão (src/lib/mesas/characters.ts).
 
 const INVALID: CharacterResult = { ok: false, errors: ["Pedido inválido."] };
-const IMAGE_BUCKET = "character-images";
 
 /** Catálogo para o assistente de criação (só para quem participa da mesa). */
 export async function getWizardCatalogAction(tableId: string): Promise<Catalog | null> {
@@ -115,22 +116,15 @@ export type ImageResult = { ok: true; imageUrl: string | null } | { ok: false; m
 export async function uploadCharacterImageAction(characterId: string, formData: FormData): Promise<ImageResult> {
   const user = await requireUser();
   const parsed = characterIdSchema.safeParse(characterId);
-  const file = formData.get("file");
-  if (!parsed.success || !(file instanceof File) || file.size === 0) return { ok: false, message: "Escolha uma imagem." };
-  const fileError = imageFileError(file);
-  if (fileError) return { ok: false, message: fileError };
+  if (!parsed.success) return { ok: false, message: "Escolha uma imagem." };
+  const image = await readImage(formData.get("file"), "character");
+  if (!image.ok) return { ok: false, message: image.message };
   const tableId = await getManageableTable(parsed.data, user.id);
   if (!tableId) return { ok: false, message: "Você não pode alterar este personagem." };
 
   const supabase = await createSupabaseServerClient();
-  const path = `${tableId}/${parsed.data}/image`;
-  const { error } = await supabase.storage.from(IMAGE_BUCKET).upload(path, file, { upsert: true, contentType: file.type });
-  if (error) return { ok: false, message: "Não foi possível enviar a imagem." };
-  const {
-    data: { publicUrl },
-  } = supabase.storage.from(IMAGE_BUCKET).getPublicUrl(path);
-  // O caminho não muda ao trocar a imagem; sem isto o navegador serviria a antiga do cache.
-  const imageUrl = `${publicUrl}?v=${Date.now()}`;
+  const imageUrl = await uploadImage(supabase, "character", storagePath.character(tableId, parsed.data), image);
+  if (!imageUrl) return { ok: false, message: "Não foi possível enviar a imagem." };
   return (await setCharacterImage(parsed.data, user.id, imageUrl)) ? { ok: true, imageUrl } : { ok: false, message: "Não foi possível salvar." };
 }
 
@@ -142,11 +136,11 @@ export async function removeCharacterImageAction(characterId: string): Promise<I
   if (!tableId) return { ok: false, message: "Você não pode alterar este personagem." };
 
   const supabase = await createSupabaseServerClient();
-  await supabase.storage.from(IMAGE_BUCKET).remove([`${tableId}/${parsed.data}/image`]);
+  await supabase.storage.from(IMAGE_KINDS.character.bucket).remove([storagePath.character(tableId, parsed.data)]);
   return (await setCharacterImage(parsed.data, user.id, null)) ? { ok: true, imageUrl: null } : { ok: false, message: "Não foi possível salvar." };
 }
 
-/** Exclui o personagem e a imagem dele. A imagem sai antes: a policy do Storage confere o personagem no banco. */
+/** Exclui o personagem e a pasta dele no Storage. A pasta sai antes: a policy do Storage confere o personagem no banco. */
 export async function deleteCharacterAction(characterId: string): Promise<CharacterResult> {
   const user = await requireUser();
   const parsed = characterIdSchema.safeParse(characterId);
@@ -154,7 +148,9 @@ export async function deleteCharacterAction(characterId: string): Promise<Charac
   const tableId = await getManageableTable(parsed.data, user.id);
   if (!tableId) return { ok: false, errors: ["Você não pode excluir este personagem."] };
   const supabase = await createSupabaseServerClient();
-  await supabase.storage.from(IMAGE_BUCKET).remove([`${tableId}/${parsed.data}/image`]);
+  if (!(await removeFolder(supabase, "character", storagePath.characterFolder(tableId, parsed.data)))) {
+    return { ok: false, errors: ["Não foi possível apagar a imagem do personagem. Tente de novo."] };
+  }
   return deleteCharacter(parsed.data, user.id);
 }
 

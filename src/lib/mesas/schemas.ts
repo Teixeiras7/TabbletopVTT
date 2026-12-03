@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { INVITE_CODE_LENGTH, normalizeInviteCode } from "./invite-code";
-import { BACKGROUND_TOO_BIG_MESSAGE, GRID_SIZES, MAX_BACKGROUND_BYTES } from "./map";
+import { GRID_SIZES } from "./map";
 
 export const createMesaSchema = z.object({
   name: z
@@ -53,15 +53,4 @@ export const infoDescriptionSchema = z
   .min(1, "Escreva a descrição.")
   .max(5000, "Descrição muito longa (máximo 5000 caracteres).");
 
-// Validado de novo no servidor — o atributo `accept` do input só orienta o
-// seletor de arquivos do navegador, não impede um upload forjado. Vale para o
-// fundo do mapa e para as imagens das Infos (mesmos formatos e limite).
-export { BACKGROUND_TOO_BIG_MESSAGE, MAX_BACKGROUND_BYTES };
-export const ALLOWED_BACKGROUND_TYPES = ["image/png", "image/jpeg", "image/webp"];
-
-/** Mensagem de erro se o arquivo não pode ser aceito como imagem; null se está ok. */
-export function imageFileError(file: File): string | null {
-  if (!ALLOWED_BACKGROUND_TYPES.includes(file.type)) return "Envie uma imagem PNG, JPEG ou WEBP.";
-  if (file.size > MAX_BACKGROUND_BYTES) return BACKGROUND_TOO_BIG_MESSAGE;
-  return null;
-}
+// Imagens: limites, tipo pelo conteúdo e caminhos em ./images.ts (puro) e ./storage.ts (servidor).

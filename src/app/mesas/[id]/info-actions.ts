@@ -12,7 +12,9 @@ import {
   updateInfo,
 } from "@/lib/mesas/infos";
 import type { InfoView } from "@/lib/mesas/info-rules";
-import { imageFileError, infoDescriptionSchema, infoNameSchema, mesaIdSchema } from "@/lib/mesas/schemas";
+import { infoDescriptionSchema, infoNameSchema, mesaIdSchema } from "@/lib/mesas/schemas";
+import { IMAGE_KINDS, type ImageType } from "@/lib/mesas/images";
+import { readImage, storagePath, uploadImage } from "@/lib/mesas/storage";
 
 // Quem pode o quê é decidido em src/lib/mesas/infos.ts (e info-rules.ts), sempre
 // com o usuário da sessão. Toda escrita devolve a lista já atualizada para o
@@ -22,7 +24,6 @@ import { imageFileError, infoDescriptionSchema, infoNameSchema, mesaIdSchema } f
 
 export type InfoActionResult = { ok: true; infos: InfoView[] } | { ok: false; message: string };
 
-const INFO_BUCKET = "info-images";
 const NOT_ALLOWED = "Você não tem permissão para isso.";
 
 function fail(message: string): InfoActionResult {
@@ -34,29 +35,14 @@ async function currentList(tableId: string, userId: string): Promise<InfoActionR
   return infos ? { ok: true, infos } : fail(NOT_ALLOWED);
 }
 
-function imagePath(tableId: string, infoId: string) {
-  return `${tableId}/${infoId}`;
-}
-
 /** Envia como o próprio usuário: quem pode escrever no bucket são as policies de storage.objects (só o Mestre). */
-async function uploadInfoImage(tableId: string, infoId: string, file: File) {
-  const supabase = await createSupabaseServerClient();
-  const path = imagePath(tableId, infoId);
-  const { error } = await supabase.storage.from(INFO_BUCKET).upload(path, file, {
-    upsert: true,
-    contentType: file.type,
-  });
-  if (error) return null;
-  const {
-    data: { publicUrl },
-  } = supabase.storage.from(INFO_BUCKET).getPublicUrl(path);
-  // O caminho não muda ao trocar a imagem; sem isso o navegador serviria a antiga do cache.
-  return `${publicUrl}?v=${Date.now()}`;
+async function uploadInfoImage(tableId: string, infoId: string, image: { bytes: Uint8Array; type: ImageType }) {
+  return uploadImage(await createSupabaseServerClient(), "info", storagePath.info(tableId, infoId), image);
 }
 
 async function removeInfoImage(tableId: string, infoId: string) {
   const supabase = await createSupabaseServerClient();
-  await supabase.storage.from(INFO_BUCKET).remove([imagePath(tableId, infoId)]);
+  await supabase.storage.from(IMAGE_KINDS.info.bucket).remove([storagePath.info(tableId, infoId)]);
 }
 
 export async function listInfosAction(tableId: string): Promise<InfoView[] | null> {
@@ -91,16 +77,14 @@ export async function createImageInfoAction(tableId: string, formData: FormData)
   const user = await requireUser();
   const parsedTable = mesaIdSchema.safeParse(tableId);
   const name = infoNameSchema.safeParse(formData.get("name"));
-  const file = formData.get("file");
   if (!parsedTable.success) return fail(NOT_ALLOWED);
   if (!name.success) return fail(name.error.issues[0]?.message ?? "Nome inválido.");
-  if (!(file instanceof File) || file.size === 0) return fail("Escolha uma imagem.");
-  const fileError = imageFileError(file);
-  if (fileError) return fail(fileError);
+  const image = await readImage(formData.get("file"), "info");
+  if (!image.ok) return fail(image.message);
 
   // O id nasce aqui porque o caminho da imagem no Storage usa o id da info.
   const infoId = randomUUID();
-  const imageUrl = await uploadInfoImage(parsedTable.data, infoId, file);
+  const imageUrl = await uploadInfoImage(parsedTable.data, infoId, image);
   if (!imageUrl) return fail("Não foi possível enviar a imagem.");
 
   const created = await createInfo(parsedTable.data, user.id, {
@@ -149,9 +133,9 @@ export async function updateImageInfoAction(infoId: string, formData: FormData):
 
   let imageUrl: string | undefined;
   if (file instanceof File && file.size > 0) {
-    const fileError = imageFileError(file);
-    if (fileError) return fail(fileError);
-    imageUrl = (await uploadInfoImage(target.tableId, target.id, file)) ?? undefined;
+    const image = await readImage(file, "info");
+    if (!image.ok) return fail(image.message);
+    imageUrl = (await uploadInfoImage(target.tableId, target.id, image)) ?? undefined;
     if (!imageUrl) return fail("Não foi possível enviar a imagem.");
   }
 
@@ -175,8 +159,11 @@ export async function deleteInfoAction(infoId: string): Promise<InfoActionResult
   const parsedInfo = mesaIdSchema.safeParse(infoId);
   if (!parsedInfo.success) return fail(NOT_ALLOWED);
 
+  // A imagem sai antes da info, e só depois de conferir que o usuário pode apagá-la.
+  const target = await getEditableInfo(parsedInfo.data, user.id);
+  if (!target) return fail(NOT_ALLOWED);
+  if (target.kind === "image") await removeInfoImage(target.tableId, target.id);
   const deleted = await deleteInfo(parsedInfo.data, user.id);
   if (!deleted) return fail(NOT_ALLOWED);
-  if (deleted.kind === "image") await removeInfoImage(deleted.tableId, deleted.id);
   return currentList(deleted.tableId, user.id);
 }

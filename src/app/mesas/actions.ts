@@ -5,6 +5,8 @@ import { requireUser } from "@/lib/auth/session";
 import { fieldErrorsOf } from "@/lib/forms";
 import { createMesaSchema, joinMesaSchema, mesaIdSchema, updateMesaSchema } from "@/lib/mesas/schemas";
 import { createTable, deleteTable, joinTableByCode, leaveTable, updateTable } from "@/lib/mesas/queries";
+import { removeTableImages } from "@/lib/mesas/storage";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type CreateMesaState = {
   status: "idle" | "error";
@@ -101,6 +103,10 @@ export async function deleteMesaAction(formData: FormData) {
   const tableId = mesaIdSchema.safeParse(formData.get("tableId"));
   if (!tableId.success) notFound();
 
+  // Imagens primeiro: as policies do Storage conferem o Mestre na mesa, que some com o delete.
+  if (!(await removeTableImages(await createSupabaseServerClient(), tableId.data))) {
+    throw new Error("Não foi possível apagar as imagens da mesa. Tente de novo.");
+  }
   await deleteTable(tableId.data, user.id);
   redirect("/mesas");
 }

@@ -5,16 +5,14 @@ import { z } from "zod";
 import { listTokens, placeToken, removeToken } from "@/lib/mesas/tokens";
 import { endCombat, endTurn, startCombat } from "@/lib/mesas/combat";
 import { requireUser } from "@/lib/auth/session";
+import { IMAGE_KINDS } from "@/lib/mesas/images";
+import { readImage, storagePath, uploadImage } from "@/lib/mesas/storage";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { clearAllChat, clearMyChat, sendChatMessage } from "@/lib/mesas/chat";
-import {
-  updateSceneBackground,
-  updateSceneGridSize,
-} from "@/lib/mesas/queries";
+import { masterSceneTable, updateSceneBackground, updateSceneGridSize } from "@/lib/mesas/queries";
 import {
   chatMessageSchema,
   gridSizeSchema,
-  imageFileError,
   mesaIdSchema,
 } from "@/lib/mesas/schemas";
 
@@ -59,8 +57,6 @@ export async function clearAllChatAction(tableId: string) {
   return { ok: await clearAllChat(parsedTable.data, user.id) };
 }
 
-const BACKGROUND_BUCKET = "scene-backgrounds";
-
 /**
  * Envia como o próprio usuário (não com uma chave privilegiada): quem pode
  * escrever no bucket é decidido pelas policies de storage.objects (só o
@@ -68,50 +64,35 @@ const BACKGROUND_BUCKET = "scene-backgrounds";
  */
 export async function uploadSceneBackgroundAction(
   sceneId: string,
-  tableId: string,
   formData: FormData,
 ): Promise<{ ok: boolean; url?: string; message?: string }> {
   const user = await requireUser();
   const parsedScene = mesaIdSchema.safeParse(sceneId);
-  const parsedTable = mesaIdSchema.safeParse(tableId);
-  const file = formData.get("file");
-  if (!parsedScene.success || !parsedTable.success || !(file instanceof File)) {
-    return { ok: false, message: "Arquivo inválido." };
-  }
-  const fileError = imageFileError(file);
-  if (fileError) return { ok: false, message: fileError };
+  if (!parsedScene.success) return { ok: false, message: "Arquivo inválido." };
+  // A mesa vem da própria cena (e só se o usuário é o Mestre), nunca do navegador.
+  const tableId = await masterSceneTable(parsedScene.data, user.id);
+  if (!tableId) return { ok: false, message: "Só o Mestre troca o fundo." };
+  const image = await readImage(formData.get("file"), "background");
+  if (!image.ok) return { ok: false, message: image.message };
 
+  // Caminho fixo por mesa: cada envio sobrescreve o anterior, nunca acumula ("um ou nenhum" fundo por cena).
   const supabase = await createSupabaseServerClient();
-  // Caminho fixo por mesa: cada envio sobrescreve o anterior (upsert), nunca
-  // acumula arquivos — "um ou nenhum" fundo por cena.
-  const path = `${parsedTable.data}/background`;
-  const { error: uploadError } = await supabase.storage
-    .from(BACKGROUND_BUCKET)
-    .upload(path, file, { upsert: true, contentType: file.type });
-  if (uploadError) {
-    return { ok: false, message: "Não foi possível enviar a imagem." };
-  }
-
-  const {
-    data: { publicUrl },
-  } = supabase.storage.from(BACKGROUND_BUCKET).getPublicUrl(path);
-  // O caminho não muda entre envios; sem isso o navegador serviria a imagem
-  // antiga do cache mesmo depois de trocada.
-  const url = `${publicUrl}?v=${Date.now()}`;
+  const url = await uploadImage(supabase, "background", storagePath.background(tableId), image);
+  if (!url) return { ok: false, message: "Não foi possível enviar a imagem." };
 
   const ok = await updateSceneBackground(parsedScene.data, user.id, url);
   return ok ? { ok: true, url } : { ok: false, message: "Não foi possível salvar." };
 }
 
 /** Remove o fundo: apaga o arquivo do Storage (policy: só o Mestre) e volta o mapa ao grid normal. */
-export async function removeSceneBackgroundAction(sceneId: string, tableId: string): Promise<{ ok: boolean }> {
+export async function removeSceneBackgroundAction(sceneId: string): Promise<{ ok: boolean }> {
   const user = await requireUser();
   const parsedScene = mesaIdSchema.safeParse(sceneId);
-  const parsedTable = mesaIdSchema.safeParse(tableId);
-  if (!parsedScene.success || !parsedTable.success) return { ok: false };
-  if (!(await updateSceneBackground(parsedScene.data, user.id, null))) return { ok: false };
+  if (!parsedScene.success) return { ok: false };
+  const tableId = await masterSceneTable(parsedScene.data, user.id);
+  if (!tableId || !(await updateSceneBackground(parsedScene.data, user.id, null))) return { ok: false };
   const supabase = await createSupabaseServerClient();
-  await supabase.storage.from(BACKGROUND_BUCKET).remove([`${parsedTable.data}/background`]);
+  await supabase.storage.from(IMAGE_KINDS.background.bucket).remove([storagePath.background(tableId)]);
   return { ok: true };
 }
 

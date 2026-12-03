@@ -18,7 +18,7 @@ const nextConfig: NextConfig = {
   experimental: {
     // Padrão do Next é 1 MB, o que barrava a imagem de fundo. 4,5 MB = 4 MB da
     // imagem (MAX_BACKGROUND_BYTES) + folga do multipart, e é o teto da Vercel.
-    serverActions: { bodySizeLimit: "4.5mb" },
+    serverActions: { bodySizeLimit: "3.5mb" }, // maior imagem aceita: fundo, 3 MB (src/lib/mesas/images.ts)
   },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

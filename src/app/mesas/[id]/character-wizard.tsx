@@ -23,7 +23,7 @@ import {
   type CharacterDetails,
 } from "@/lib/engine/character";
 import { cn } from "@/lib/utils";
-import { BACKGROUND_TOO_BIG_MESSAGE, MAX_BACKGROUND_BYTES } from "@/lib/mesas/map";
+import { IMAGE_HINT, prepareImage } from "@/lib/mesas/prepare-image";
 import { createCharacterAction, getWizardCatalogAction, uploadCharacterImageAction } from "./character-actions";
 
 const STEPS = ["Raça", "Arquétipo", "Carreiras", "Atributos", "Toques finais"] as const;
@@ -178,15 +178,18 @@ function WizardBody({ tableId, onClose, onCreated }: { tableId: string; onClose:
     onCreated(result.id, uploadError);
   }
 
-  function pickImage(event: React.ChangeEvent<HTMLInputElement>) {
+  // Reduz já ao escolher (personagem até 512 px, WebP): o que vai para o servidor é a versão pequena.
+  async function pickImage(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] ?? null;
     event.target.value = "";
-    if (file && file.size > MAX_BACKGROUND_BYTES) {
+    if (!file) return setImageFile(null);
+    const prepared = await prepareImage(file, "character");
+    if (!prepared.ok) {
       setImageFile(null);
-      return setImageError(BACKGROUND_TOO_BIG_MESSAGE);
+      return setImageError(prepared.message);
     }
     setImageError(null);
-    setImageFile(file);
+    setImageFile(prepared.file);
   }
 
   const extraAbilities = race?.grants.extraCareerAbility ? extraAbilityOptions(idx, choices) : [];
@@ -419,7 +422,7 @@ function WizardBody({ tableId, onClose, onCreated }: { tableId: string; onClose:
               <FieldLabel htmlFor="w-img">Imagem do personagem (opcional)</FieldLabel>
               <Input id="w-img" type="file" accept="image/png,image/jpeg,image/webp" onChange={pickImage} />
               <p className="text-xs text-muted-foreground">
-                {imageFile ? `Selecionada: ${imageFile.name}. ` : ""}PNG, JPEG ou WEBP, até {MAX_BACKGROUND_BYTES / 1024 / 1024} MB. Depois de criar, dá para incluir, trocar ou remover em Pessoal.
+                {imageFile ? `Selecionada: ${imageFile.name}. ` : ""}{IMAGE_HINT.character} Depois de criar, dá para incluir, trocar ou remover em Pessoal.
               </p>
               {imageError && <p role="alert" className="text-sm text-destructive">{imageError}</p>}
             </Field>

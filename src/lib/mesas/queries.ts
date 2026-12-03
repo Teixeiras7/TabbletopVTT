@@ -171,6 +171,17 @@ async function assertMaster(sceneId: string, userId: string) {
   return row?.ownerId === userId;
 }
 
+/** Mesa da cena, se o usuário é o Mestre dela (null senão). O caminho do fundo no Storage sai daqui, não do navegador. */
+export async function masterSceneTable(sceneId: string, userId: string) {
+  const [row] = await db
+    .select({ tableId: scenes.tableId, ownerId: gameTables.ownerId })
+    .from(scenes)
+    .innerJoin(gameTables, eq(scenes.tableId, gameTables.id))
+    .where(eq(scenes.id, sceneId))
+    .limit(1);
+  return row?.ownerId === userId ? row.tableId : null;
+}
+
 /** Só o Mestre da mesa muda o tamanho da célula do grid. */
 export async function updateSceneGridSize(sceneId: string, userId: string, gridSize: number) {
   if (!(await assertMaster(sceneId, userId))) return false;

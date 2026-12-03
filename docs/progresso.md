@@ -817,3 +817,15 @@ Tipos, lint e 49 testes de regra ok. **No Chrome**: Mestre iniciou o combate com
 - **Itens de texto com valor**: dono ou Mestre definem o valor (CO) na aba Equipamentos; a Loja vende por esse valor com a % da Negociação.
 - **Progressão +1 atributo**: mostra todos os atributos; os que estão no máximo do estágio aparecem apagados ("no máximo"), ex.: ARC 4 de humano Herói.
 - **Ficha atualiza depois das próprias mudanças** (modal e guia separada), não só quando outra pessoa muda.
+
+## Etapa 2A (relatorio-fase1) — Storage seguro (2026-12-02)
+
+- **Buckets com limite** (migration `0025_storage_seguro`): personagem 1 MB, infos 2 MB, fundo 3 MB; só png/jpeg/webp.
+- **Sem listagem anônima**: as policies `*_public_read` (sem `TO`) deixavam a chave pública listar ids de mesas, personagens e as imagens de infos ocultas. Leitura agora só para o Mestre (fundo, infos) ou dono-membro/Mestre (personagem). Buckets seguem públicos: a URL pública das imagens continua funcionando.
+- **Caminho exato** na escrita: `<mesa>/background`, `<mesa>/<info>` (dois uuids), `<mesa>/<personagem>/image`; o dono precisa ainda ser membro da mesa. O Mestre lista/apaga a pasta inteira da mesa (limpa órfãos).
+- **Redução no navegador** antes de enviar (`src/lib/mesas/prepare-image.ts`): WebP 0,85 (JPEG se o navegador não gerar WebP); personagem 512 px, infos 1600 px, fundo 2880 px; aceita original até 20 MB.
+- **Servidor confere o tipo pelo conteúdo** (`sniffImageType`, `src/lib/mesas/images.ts`) e o tamanho por tipo (`readImage`, `src/lib/mesas/storage.ts`); envia com o tipo detectado. URL versionada com `?v=` (o CDN guarda o caminho por 1 h: conferido `max-age=3600`, `cf: HIT`).
+- **Exclusões**: personagem apaga a pasta inteira; info apaga a imagem antes da linha; mesa apaga as imagens nos três buckets antes da linha. Listagem paginada (100 por vez); se o Storage falhar, a exclusão para (não deixa órfão).
+- O fundo usa a mesa da própria cena (conferida no servidor), não o id vindo do navegador.
+- Verificado: chave anônima lista vazio (antes listava tudo) e upload de texto é recusado; no Chrome, info 3000×2000 PNG → WebP 1600×1067 (20 KB), apagada junto com a info; fundo 4000×3000 → WebP 44 KB, apagado junto com a mesa. Migration revisada pelo `security-reviewer` do ECC.
+- Fica: arquivos órfãos antigos de mesas já apagadas (`0a4f…`, `1f43…`, `eed98953…`) — apagar pelo painel do Supabase; imagens antigas não foram reduzidas (são trocadas no próximo envio).

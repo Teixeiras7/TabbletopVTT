@@ -5,11 +5,6 @@ export const MAP_SIZE = 1440;
 // fechar sem uma casa cortada na borda.
 export const GRID_SIZES = [16, 18, 20, 24, 30, 32, 36, 40, 45, 48, 60, 72, 80, 90, 96, 120, 144, 160] as const;
 
-// 4 MB porque na Vercel o corpo de uma requisição a uma função é limitado a
-// ~4,5 MB. Fica aqui (e não em schemas.ts) porque o painel, no navegador,
-// também usa — e schemas.ts importa código que só roda no servidor.
-export const MAX_BACKGROUND_BYTES = 4 * 1024 * 1024;
-export const BACKGROUND_TOO_BIG_MESSAGE = `Imagem muito grande (máximo ${MAX_BACKGROUND_BYTES / 1024 / 1024} MB).`;
 
 /** Posição em GRID_SIZES do tamanho mais próximo (um valor antigo fora da lista ainda aparece no controle). */
 export function nearestGridSizeIndex(size: number) {

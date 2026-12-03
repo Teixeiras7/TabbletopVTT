@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { IMAGE_HINT, prepareImage } from "@/lib/mesas/prepare-image";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -8,9 +9,7 @@ import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { confirm } from "@/components/confirm";
 import type { MesaRole } from "@/lib/mesas/roles";
 import {
-  BACKGROUND_TOO_BIG_MESSAGE,
   GRID_SIZES,
-  MAX_BACKGROUND_BYTES,
   nearestGridSizeIndex,
 } from "@/lib/mesas/map";
 import { leaveMesaAction } from "../actions";
@@ -76,15 +75,18 @@ export function ConfigPanel({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (file.size > MAX_BACKGROUND_BYTES) {
-      setUploadError(BACKGROUND_TOO_BIG_MESSAGE);
-      return;
-    }
     setUploading(true);
     setUploadError(null);
+    // Reduz no navegador (fundo até 2880 px, WebP) antes de enviar.
+    const prepared = await prepareImage(file, "background");
+    if (!prepared.ok) {
+      setUploading(false);
+      setUploadError(prepared.message);
+      return;
+    }
     const formData = new FormData();
-    formData.set("file", file);
-    const result = await uploadSceneBackgroundAction(scene.id, table.id, formData);
+    formData.set("file", prepared.file);
+    const result = await uploadSceneBackgroundAction(scene.id, formData);
     setUploading(false);
     if (result.ok) setHasBackground(true);
     else setUploadError(result.message ?? "Não foi possível enviar a imagem.");
@@ -94,7 +96,7 @@ export function ConfigPanel({
     if (!(await confirm("Remover a imagem de fundo?", { message: "O mapa volta ao grid normal.", confirmLabel: "Remover" }))) return;
     setUploading(true);
     setUploadError(null);
-    const result = await removeSceneBackgroundAction(scene.id, table.id);
+    const result = await removeSceneBackgroundAction(scene.id);
     setUploading(false);
     if (result.ok) setHasBackground(false);
     else setUploadError("Não foi possível remover a imagem.");
@@ -160,8 +162,8 @@ export function ConfigPanel({
           <div className="space-y-1.5">
             <span className="text-sm">Imagem de fundo</span>
             <p className="text-xs text-muted-foreground">
-              Aparece para todos, como o mapa da mesa, na proporção da própria imagem (o grid se ajusta a ela). Enviar outra substitui a atual. Só
-              imagem PNG, JPEG ou WEBP, até {MAX_BACKGROUND_BYTES / 1024 / 1024} MB.
+              Aparece para todos, como o mapa da mesa, na proporção da própria imagem (o grid se ajusta a ela). Enviar outra substitui a atual.{" "}
+              {IMAGE_HINT.background}
             </p>
             <label
               className={buttonVariants({

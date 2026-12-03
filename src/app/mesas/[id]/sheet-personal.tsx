@@ -8,7 +8,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { CharacterDetails } from "@/lib/engine/character";
-import { BACKGROUND_TOO_BIG_MESSAGE, MAX_BACKGROUND_BYTES } from "@/lib/mesas/map";
+import { IMAGE_HINT, prepareImage } from "@/lib/mesas/prepare-image";
 import { deleteCharacterAction, removeCharacterImageAction, updateCharacterDetailsAction, uploadCharacterImageAction } from "./character-actions";
 import { Avatar } from "./sheet-ficha";
 
@@ -73,11 +73,15 @@ export function PersonalTab({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (file.size > MAX_BACKGROUND_BYTES) return setImageMessage(BACKGROUND_TOO_BIG_MESSAGE);
     setBusy(true);
     setImageMessage(null);
+    const prepared = await prepareImage(file, "character"); // até 512 px, WebP
+    if (!prepared.ok) {
+      setBusy(false);
+      return setImageMessage(prepared.message);
+    }
     const data = new FormData();
-    data.set("file", file);
+    data.set("file", prepared.file);
     const result = await uploadCharacterImageAction(characterId, data);
     setBusy(false);
     if (result.ok) {
@@ -115,7 +119,7 @@ export function PersonalTab({
                   Remover imagem
                 </Button>
               )}
-              <p className="text-xs text-muted-foreground">PNG, JPEG ou WEBP, até {MAX_BACKGROUND_BYTES / 1024 / 1024} MB.</p>
+              <p className="text-xs text-muted-foreground">{IMAGE_HINT.character}</p>
               <Button type="button" variant="ghost" className="mt-2 text-destructive hover:text-destructive" disabled={busy} onClick={remove}>
                 <Trash2 className="size-4" /> Excluir personagem
               </Button>

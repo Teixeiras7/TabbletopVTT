@@ -17,7 +17,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { canCreateInfo, canEditInfo, canHideInfo, type InfoKind, type InfoView } from "@/lib/mesas/info-rules";
-import { BACKGROUND_TOO_BIG_MESSAGE, MAX_BACKGROUND_BYTES } from "@/lib/mesas/map";
+import { IMAGE_HINT, prepareImage } from "@/lib/mesas/prepare-image";
 import { cn } from "@/lib/utils";
 import type { InfoActions } from "./use-infos";
 
@@ -287,16 +287,19 @@ function InfoFormDialog({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  function handleFile(event: React.ChangeEvent<HTMLInputElement>) {
+  // Reduz já ao escolher (até 1600 px, WebP): o que vai para o servidor é a versão pequena.
+  async function handleFile(event: React.ChangeEvent<HTMLInputElement>) {
     const chosen = event.target.files?.[0] ?? null;
-    if (chosen && chosen.size > MAX_BACKGROUND_BYTES) {
+    if (!chosen) return setFile(null);
+    const prepared = await prepareImage(chosen, "info");
+    if (!prepared.ok) {
       event.target.value = "";
       setFile(null);
-      setError(BACKGROUND_TOO_BIG_MESSAGE);
+      setError(prepared.message);
       return;
     }
     setError(null);
-    setFile(chosen);
+    setFile(prepared.file);
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -369,7 +372,7 @@ function InfoFormDialog({
                 <FieldLabel htmlFor="info-file">{editing ? "Trocar imagem (opcional)" : "Imagem"}</FieldLabel>
                 <Input id="info-file" type="file" accept="image/png,image/jpeg,image/webp" onChange={handleFile} />
                 <p className="text-xs text-muted-foreground">
-                  PNG, JPEG ou WEBP, até {MAX_BACKGROUND_BYTES / 1024 / 1024} MB.
+                  {IMAGE_HINT.info}
                 </p>
               </Field>
             )}
