@@ -10,6 +10,9 @@
 
 # env
 .env*.local
+.env.local.*
+.env.novo
+.env.novo.*
 .env
 
 # PDF do livro (material com direitos autorais; fica só no computador de quem usa)
