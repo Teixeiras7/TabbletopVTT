@@ -37,9 +37,14 @@ function insert(order: Initiative[], joining: Initiative[]) {
  */
 export function nextTurn(state: CombatState, onMap: Set<string>, joining: Initiative[]): CombatState {
   const order = state.order.filter((i) => onMap.has(i.characterId));
-  const current = state.order[state.turn]?.characterId;
-  const at = order.findIndex((i) => i.characterId === current);
-  const next = (at === -1 ? Math.min(state.turn, order.length) : at + 1);
+  // O próximo é o primeiro da ordem antiga, depois do da vez, que continua no mapa: na ordem nova, a posição dele é
+  // quantos dos que ficaram estavam até a vez (inclusive). Vale também quando o da vez saiu do mapa.
+  const next = state.order.slice(0, state.turn + 1).filter((i) => onMap.has(i.characterId)).length;
   if (next < order.length) return { round: state.round, turn: next, order };
   return { round: state.round + 1, turn: 0, order: insert(order, joining) };
+}
+
+/** Encerrar este turno vira a rodada? (Quem chegou no meio só rola iniciativa quando vira.) */
+export function endsRound(state: CombatState, onMap: Set<string>) {
+  return nextTurn(state, onMap, []).round > state.round;
 }

@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { characters, gameTables, scenes, tokens } from "@/lib/db/schema";
 import { getCatalogIndex } from "@/lib/catalog/db";
 import { evaluateCharacter, type CatalogIndex } from "@/lib/engine/character";
-import { nextTurn, rollInitiative, type CombatState, type Initiative } from "@/lib/engine/combat";
+import { endsRound, nextTurn, rollInitiative, type CombatState, type Initiative } from "@/lib/engine/combat";
 import { sendChatRolls } from "./chat";
 import { startTurnState, turnStartState } from "./characters";
 import { choicesSchema, detailsSchema } from "./character-schemas";
@@ -110,9 +110,10 @@ export async function endTurn(sceneId: string, userId: string): Promise<Result> 
 
   const inOrder = new Set(scene.combat.order.map((i) => i.characterId));
   const newcomers = present.filter((f) => !inOrder.has(f.id));
-  const lastOfRound = scene.combat.turn >= scene.combat.order.length - 1;
-  const joining = lastOfRound && newcomers.length ? rollInitiative(withInitiative(await getCatalogIndex(), newcomers)) : [];
-  const next = nextTurn(scene.combat, new Set(present.map((f) => f.id)), joining);
+  const stillOnMap = new Set(present.map((f) => f.id));
+  // Vira a rodada pela ordem de AGORA (quem saiu do mapa não conta): só então quem chegou no meio rola e entra.
+  const joining = newcomers.length && endsRound(scene.combat, stillOnMap) ? rollInitiative(withInitiative(await getCatalogIndex(), newcomers)) : [];
+  const next = nextTurn(scene.combat, stillOnMap, joining);
   if (next.order.length === 0) return (await save(sceneId, scene.combat, null)) ? { ok: true } : CHANGED;
   if (!(await saveTurn(sceneId, scene.combat, next))) return CHANGED;
   await sendChatRolls(scene.tableId, userId, initiativeCards(joining));
