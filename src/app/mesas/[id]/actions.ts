@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { placeToken, removeToken, sceneView } from "@/lib/mesas/tokens";
 import { endCombat, endTurn, startCombat } from "@/lib/mesas/combat";
+import type { SeenTurn } from "@/lib/engine/combat";
 import { requireUser } from "@/lib/auth/session";
 import { IMAGE_KINDS, imageSize } from "@/lib/mesas/images";
 import { readImage, storagePath, uploadImage } from "@/lib/mesas/storage";
@@ -127,12 +128,23 @@ export async function removeTokenAction(sceneId: string, characterId: string) {
 }
 
 /** Combate da cena (iniciar e encerrar: Mestre; encerrar turno: dono do personagem da vez ou Mestre). */
-export async function combatAction(sceneId: string, action: "start" | "end-turn" | "end") {
+/** A vez que o usuário via na tela (rodada e entrada da iniciativa): encerrar turno ou combate só vale para ela. */
+const seenTurnSchema = z.object({
+  round: z.number().int().min(1),
+  entry: z.object({ tipo: z.enum(["personagem", "criatura"]), id: z.uuid() }),
+});
+
+export async function combatAction(sceneId: string, action: "start" | "end-turn" | "end", seen?: SeenTurn) {
   const user = await requireUser();
   const parsed = z.uuid().safeParse(sceneId);
-  if (!parsed.success) return { ok: false as const, error: "Pedido inválido." };
-  const run = action === "start" ? startCombat : action === "end-turn" ? endTurn : action === "end" ? endCombat : null;
-  return run ? run(parsed.data, user.id) : { ok: false as const, error: "Pedido inválido." };
+  const invalid = { ok: false as const, error: "Pedido inválido." };
+  if (!parsed.success) return invalid;
+  if (action === "start") return startCombat(parsed.data, user.id);
+  const turn = seenTurnSchema.safeParse(seen);
+  if (!turn.success) return invalid;
+  if (action === "end-turn") return endTurn(parsed.data, user.id, turn.data);
+  if (action === "end") return endCombat(parsed.data, user.id, turn.data);
+  return invalid;
 }
 
 /** Mestre tira um jogador da mesa. O servidor confere que quem pede é o Mestre e que não é ele mesmo. */

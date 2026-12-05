@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endsRound, nextTurn, rollInitiative, type CombatState } from "./combat";
+import { endsRound, isSeenTurn, nextTurn, rollInitiative, seenTurn, type CombatState } from "./combat";
 
 /** Dados viciados: devolve os valores em sequência (1d6 = floor(r * 6) + 1). */
 const dice = (...faces: number[]) => {
@@ -57,5 +57,28 @@ describe("iniciativa e rodadas (pp. 197-198)", () => {
     expect([next.round, ids(next)]).toEqual([2, ["A", "N", "B"]]);
     // no meio da rodada não fecha
     expect(endsRound({ ...s, turn: 0 }, onMap)).toBe(false);
+  });
+});
+
+describe("turno visto (encerrar turno ou combate só vale para a vez que o usuário via)", () => {
+  const entry = (id: string) => ({ characterId: id, name: id, rolls: [1, 1], bonus: 0, total: 2 });
+  const s: CombatState = { round: 1, turn: 1, order: [entry("A"), entry("B"), entry("C")] };
+
+  it("a chave da vez é a rodada e a entrada de iniciativa (tipo e id)", () => {
+    expect(seenTurn(s)).toEqual({ round: 1, entry: { tipo: "personagem", id: "B" } });
+    expect(seenTurn({ ...s, order: [] })).toBeNull();
+  });
+
+  it("mesma vez vale; outra rodada ou outra entrada não", () => {
+    expect(isSeenTurn(s, { round: 1, entry: { tipo: "personagem", id: "B" } })).toBe(true);
+    expect(isSeenTurn(s, { round: 2, entry: { tipo: "personagem", id: "B" } })).toBe(false);
+    expect(isSeenTurn(s, { round: 1, entry: { tipo: "personagem", id: "A" } })).toBe(false);
+    expect(isSeenTurn(s, { round: 1, entry: { tipo: "criatura", id: "B" } })).toBe(false);
+  });
+
+  it("o da vez sai do mapa: a próxima vez cai no mesmo índice, mas é outra vez (a chave não é o índice)", () => {
+    const next = nextTurn(s, new Set(["A", "C"]), []);
+    expect([next.round, next.turn]).toEqual([s.round, s.turn]); // mesmo índice, mesma rodada
+    expect(isSeenTurn(next, seenTurn(s)!)).toBe(false);
   });
 });

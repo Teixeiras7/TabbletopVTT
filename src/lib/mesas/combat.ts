@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { characters, combats, gameTables, scenes, tokens } from "@/lib/db/schema";
 import { getCatalogIndex } from "@/lib/catalog/db";
 import { evaluateCharacter, type CatalogIndex } from "@/lib/engine/character";
-import { endsRound, nextTurn, rollInitiative, type CombatState, type Initiative } from "@/lib/engine/combat";
+import { endsRound, isSeenTurn, nextTurn, rollInitiative, type CombatState, type Initiative, type SeenTurn } from "@/lib/engine/combat";
 import { sendChatRolls } from "./chat";
 import { isTableMember, startTurnState, turnStartState } from "./characters";
 import { choicesSchema, detailsSchema } from "./character-schemas";
@@ -106,11 +106,15 @@ export async function startCombat(sceneId: string, userId: string): Promise<Resu
   return { ok: true };
 }
 
-/** Encerra o turno da vez e passa para o próximo (ao virar a rodada, entra quem chegou ao mapa no meio). */
-export async function endTurn(sceneId: string, userId: string): Promise<Result> {
+/**
+ * Encerra o turno da vez e passa para o próximo (ao virar a rodada, entra quem chegou ao mapa no meio). `seen`: a vez
+ * que o usuário via; se ela já passou (outro clique, ou outra pessoa encerrou antes), recusa: o clique não pula turnos.
+ */
+export async function endTurn(sceneId: string, userId: string, seen: SeenTurn): Promise<Result> {
   // Cena e quem está no mapa em paralelo; a ficha só é calculada para quem entra no combate ao virar a rodada.
   const [scene, present] = await Promise.all([sceneInfo(sceneId), onMap(sceneId)]);
   if (!scene?.combat) return { ok: false, error: "Não há combate." };
+  if (!isSeenTurn(scene.combat, seen)) return CHANGED;
   const current = scene.combat.order[scene.combat.turn];
   const owner = present.find((f) => f.id === current?.characterId)?.ownerId;
   // O dono só enquanto participa da mesa: quem saiu ou foi expulso não encerra mais o turno do personagem.
@@ -129,10 +133,12 @@ export async function endTurn(sceneId: string, userId: string): Promise<Result> 
   return { ok: true };
 }
 
-export async function endCombat(sceneId: string, userId: string): Promise<Result> {
+/** Encerra o combate, só se ainda estiver na vez que o Mestre via (`seen`): se a vez passou, ele confere e repete. */
+export async function endCombat(sceneId: string, userId: string, seen: SeenTurn): Promise<Result> {
   const scene = await sceneInfo(sceneId);
   if (!scene || scene.ownerId !== userId) return { ok: false, error: "Só o Mestre encerra o combate." };
   if (!scene.combat) return { ok: true };
+  if (!isSeenTurn(scene.combat, seen)) return CHANGED;
   return (await save(sceneId, scene.combat, null)) ? { ok: true } : CHANGED;
 }
 

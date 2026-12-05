@@ -9,6 +9,7 @@ import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
 import { TAG, caster, details } from "@/test/fixtures";
 import { catalogFromFiles } from "@/lib/catalog/data";
 import { indexCatalog, type CharacterChoices } from "@/lib/engine/character";
+import { seenTurn } from "@/lib/engine/combat";
 
 const idx = indexCatalog(catalogFromFiles);
 import { createTestUser, deleteTestUsers } from "@/test/users";
@@ -142,6 +143,8 @@ describe("combate: início, turno e fim", () => {
   });
   // O combate mora em `combates` (só o servidor lê); `cenas.combate` não é mais usada.
   const combat = async () => (await db.select({ c: combats.state }).from(combats).where(eq(combats.sceneId, sceneId)))[0]?.c ?? null;
+  /** A vez que o usuário está vendo na tela (o que o cliente manda ao encerrar turno ou combate). */
+  const seen = async () => seenTurn((await combat())!)!;
   it("startCombat: uma iniciativa só", async () => {
     const r = await Promise.all([startCombat(sceneId, master), startCombat(sceneId, master)]);
     expect(oks(r)).toBe(1);
@@ -158,29 +161,52 @@ describe("combate: início, turno e fim", () => {
   const spentActions = async (id: string) => ((await read(id)).state as { actionsUsed?: string[] }).actionsUsed;
   const spend = (id: string) => db.update(characters).set({ state: { actionsUsed: ["quick"] } }).where(eq(characters.id, id));
 
-  it("endTurn: dois cliques avançam um turno só, e as ações de quem começa zeram junto", async () => {
+  it("endTurn: dois cliques juntos avançam um turno só, e as ações de quem começa zeram junto", async () => {
     const nextUp = (await combat())!.order[1]!.characterId;
     await spend(nextUp);
-    const r = await Promise.all([endTurn(sceneId, master), endTurn(sceneId, master)]);
+    const viewed = await seen();
+    // Os dois mandam a mesma vez: em qualquer ordem só um vale (cruzando no banco, a guarda recusa; um depois do
+    // outro, o segundo já não vê a vez que mandou).
+    const r = await Promise.all([endTurn(sceneId, master, viewed), endTurn(sceneId, master, viewed)]);
     expect(oks(r)).toBe(1);
     expect(await combat()).toMatchObject({ round: 1, turn: 1 });
     expect(await spentActions(nextUp)).toEqual([]);
   });
 
+  it("endTurn: o segundo clique chegando depois de o primeiro terminar é recusado (não pula dois turnos)", async () => {
+    const viewed = await seen();
+    const before = await combat();
+    expect((await endTurn(sceneId, master, viewed)).ok).toBe(true);
+    const after = await combat();
+    const second = await endTurn(sceneId, master, viewed); // a tela ainda mostrava a vez antiga
+    expect(second).toEqual({ ok: false, error: CHANGED_MEANWHILE });
+    expect(await combat()).toEqual(after);
+    expect(after).not.toEqual(before);
+  });
+
   it("endCombat junto com endTurn: só um vale; sem a vez passar, ninguém tem as ações zeradas", async () => {
-    const nextUp = (await combat())!.order[0]!.characterId; // quem começaria a rodada 2
+    // Avança até o último da rodada, para encerrar o turno virar a rodada.
+    let state = (await combat())!;
+    while (state.turn < state.order.length - 1) {
+      await endTurn(sceneId, master, seenTurn(state)!);
+      state = (await combat())!;
+    }
+    const nextUp = state.order[0]!.characterId; // quem começaria a próxima rodada
     await spend(nextUp);
-    const r = await Promise.all([endCombat(sceneId, master), endTurn(sceneId, master)]);
+    const viewed = await seen();
+    const r = await Promise.all([endCombat(sceneId, master, viewed), endTurn(sceneId, master, viewed)]);
     expect(oks(r)).toBe(1);
     const after = await combat();
     if (r[0]!.ok) {
       expect(after).toBeNull();
       expect(await spentActions(nextUp)).toEqual(["quick"]);
     } else {
-      expect(after).toMatchObject({ round: 2, turn: 0 });
+      expect(after).toMatchObject({ round: state.round + 1, turn: 0 });
       expect(await spentActions(nextUp)).toEqual([]);
     }
-    await endCombat(sceneId, master);
+    const left = await combat();
+    if (left) await endCombat(sceneId, master, seenTurn(left)!);
+    expect(await combat()).toBeNull();
   });
 });
 

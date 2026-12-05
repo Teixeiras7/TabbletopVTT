@@ -5,6 +5,28 @@ import { rollDice, type RandomSource } from "./dice";
 export type Initiative = { characterId: string; name: string; rolls: number[]; bonus: number; total: number };
 export type CombatState = { round: number; turn: number; order: Initiative[] };
 
+/** Chave de uma entrada da iniciativa. Hoje só personagens; criaturas entram na fatia 1b. */
+export type EntryKey = { tipo: "personagem" | "criatura"; id: string };
+/**
+ * A vez como o usuário a vê na tela: a rodada e quem tem a vez. Não é o índice: se o da vez sai do mapa, a próxima
+ * vez pode cair no mesmo índice da mesma rodada, e seria confundida com a anterior.
+ */
+export type SeenTurn = { round: number; entry: EntryKey };
+
+const entryKey = (i: Initiative): EntryKey => ({ tipo: "personagem", id: i.characterId });
+
+/** A vez atual do combate (null se a ordem está vazia). */
+export function seenTurn(state: CombatState): SeenTurn | null {
+  const current = state.order[state.turn];
+  return current ? { round: state.round, entry: entryKey(current) } : null;
+}
+
+/** O combate ainda está na vez que o usuário via? (Encerrar turno ou combate só vale para ela.) */
+export function isSeenTurn(state: CombatState, seen: SeenTurn) {
+  const now = seenTurn(state);
+  return !!now && now.round === seen.round && now.entry.tipo === seen.entry.tipo && now.entry.id === seen.entry.id;
+}
+
 /** Rola a iniciativa de todos; empatados rolam de novo até desempatar. Devolve em ordem (maior primeiro). */
 export function rollInitiative(entries: { characterId: string; name: string; bonus: number }[], random?: RandomSource): Initiative[] {
   const roll = (e: (typeof entries)[number]): Initiative => {

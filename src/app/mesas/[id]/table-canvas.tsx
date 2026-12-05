@@ -207,7 +207,7 @@ export function TableCanvas({
       }}
       onDrop={handleDrop}
     >
-      <CombatTracker sceneId={sceneId} combat={combat} tokens={tokens} currentUserId={currentUserId} isMaster={isMaster} />
+      <CombatTracker sceneId={sceneId} combat={combat} tokens={tokens} currentUserId={currentUserId} isMaster={isMaster} onChanged={ownWrite} />
       <Stage
         ref={stageRef}
         width={size.width}

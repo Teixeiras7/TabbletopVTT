@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, chatMessages, gameTableMembers, gameTables, infos, profiles, scenes, tokens } from "@/lib/db/schema";
+import { characters, chatMessages, combats, gameTableMembers, gameTables, infos, profiles, scenes, tokens } from "@/lib/db/schema";
+import { seenTurn } from "@/lib/engine/combat";
 import { TAG, caster, details } from "@/test/fixtures";
 import { createTestUser, deleteTestUsers } from "@/test/users";
 import { LIMITS } from "./limits";
@@ -203,8 +204,9 @@ describe("ex-membro não age mais", () => {
     expect((await startCombat(cena, master)).ok).toBe(true); // a vez é do personagem do jogador
     const note = await createInfo(mesa, player, { kind: "note", name: "minha", description: "x", imageUrl: null });
 
+    const viewed = seenTurn((await db.select({ s: combats.state }).from(combats).where(eq(combats.sceneId, cena)))[0]!.s)!;
     expect(await leaveTable(mesa, player)).toBe("left");
-    expect((await endTurn(cena, player)).ok).toBe(false);
+    expect((await endTurn(cena, player, viewed)).ok).toBe(false);
     expect(await placeToken(cena, id, player, 2, 2)).toBe(false);
     expect(await removeToken(cena, id, player)).toBe(false);
     expect((await updateCharacterState(id, player, { marks: [1, 0, 0, 0, 0, 0] })).ok).toBe(false);
@@ -222,7 +224,7 @@ describe("ex-membro não age mais", () => {
     expect(await deleteInfo(note!.id, player)).toBeNull();
     // o personagem dele continua na mesa, e o Mestre continua mexendo
     expect(await placeToken(cena, id, master, 3, 3)).toBe(true);
-    expect((await endTurn(cena, master)).ok).toBe(true);
+    expect((await endTurn(cena, master, viewed)).ok).toBe(true);
   });
 
   it("imagem do personagem: a policy do Storage recusa o ex-membro (cliente do próprio usuário)", async () => {

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChevronDown, Swords } from "lucide-react";
 import { confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
-import type { CombatState } from "@/lib/engine/combat";
+import { seenTurn, type CombatState } from "@/lib/engine/combat";
 import type { TokenView } from "@/lib/mesas/tokens";
 import { cn } from "@/lib/utils";
 import { combatAction } from "./actions";
@@ -19,12 +19,15 @@ export function CombatTracker({
   tokens,
   currentUserId,
   isMaster,
+  onChanged,
 }: {
   sceneId: string;
   combat: CombatState | null;
   tokens: TokenView[];
   currentUserId: string;
   isMaster: boolean;
+  /** Depois de encerrar (deu certo ou não): o mapa busca na hora, sem esperar o aviso. */
+  onChanged: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,8 +35,11 @@ export function CombatTracker({
 
   async function run(action: "end-turn" | "end") {
     if (action === "end" && !(await confirm("Encerrar o combate?", { confirmLabel: "Encerrar" }))) return;
+    if (!combat) return;
     setBusy(true);
-    const result = await combatAction(sceneId, action);
+    // Manda a vez que está na tela: se ela já passou (clique duplo, ou outro encerrou antes), o servidor recusa.
+    const result = await combatAction(sceneId, action, seenTurn(combat) ?? undefined);
+    onChanged();
     setBusy(false);
     setError(result.ok ? null : result.error);
   }
@@ -61,12 +67,13 @@ export function CombatTracker({
           <Swords className="size-4 shrink-0 text-primary" /> Rodada {combat.round}
           {collapsed && current && <span className="truncate font-normal text-muted-foreground">· {current.name}</span>}
         </button>
-        {isMaster && !collapsed && (
+        {/* Só aqui (a lista mostra a vez que vai junto no pedido); também com a lista recolhida. */}
+        {isMaster && (
           <button
             type="button"
             disabled={busy}
             onClick={() => run("end")}
-            className="text-xs text-muted-foreground hover:text-destructive"
+            className="shrink-0 text-xs text-muted-foreground hover:text-destructive"
           >
             Encerrar combate
           </button>
