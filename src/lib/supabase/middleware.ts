@@ -36,10 +36,11 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // getUser() revalida contra o servidor de Auth (não confia só no cookie).
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims() valida a assinatura do JWT (e renova a sessão vencida). Com chaves assimétricas (JWT Keys no painel)
+  // valida localmente, sem ida ao servidor de Auth; com a chave HS256 antiga ainda consulta o Auth. Aqui só decide
+  // o redirecionamento: a autorização de verdade é o getUser() do requireUser, que pega sessão revogada na hora.
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims;
 
   const isProtected = PROTECTED_PREFIXES.some((prefix) =>
     request.nextUrl.pathname.startsWith(prefix),
