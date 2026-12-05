@@ -17,7 +17,10 @@ import * as schema from "./schema";
  * e deixaria o antigo com conexões abertas.
  */
 const globalForDb = globalThis as unknown as { pg?: ReturnType<typeof postgres> };
-const options = { prepare: false, max_pipeline: 0 }; // max_pipeline existe no driver, mas falta nos tipos dele
+// max 3: cada instância da Vercel tem o próprio pool e o pooler do Supabase grátis é pequeno. idle_timeout fecha a
+// conexão parada antes que o pooler a derrube (ECONNRESET); connect_timeout não deixa a página pendurada.
+// max_pipeline existe no driver, mas falta nos tipos dele.
+const options = { prepare: false, max_pipeline: 0, max: 3, idle_timeout: 20, connect_timeout: 10 };
 const client = (globalForDb.pg ??= postgres(env.DATABASE_URL, options));
 
 export const db = drizzle(client, { schema });

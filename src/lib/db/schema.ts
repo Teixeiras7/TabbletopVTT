@@ -9,8 +9,8 @@ import type { CombatState } from "../engine/combat";
 
 const createdAt = () => timestamp("criado_em", { withTimezone: true }).notNull().defaultNow();
 const isMember = (tableId: unknown) =>
-  sql`exists (select 1 from membros m where m.mesa_id = ${tableId} and m.usuario_id = auth.uid())`;
-const isMaster = (tableId: unknown) => sql`exists (select 1 from mesas g where g.id = ${tableId} and g.dono_id = auth.uid())`;
+  sql`exists (select 1 from membros m where m.mesa_id = ${tableId} and m.usuario_id = (select auth.uid()))`;
+const isMaster = (tableId: unknown) => sql`exists (select 1 from mesas g where g.id = ${tableId} and g.dono_id = (select auth.uid()))`;
 
 /**
  * Chave do apelido: sem espaços nas pontas, minúsculas e sem acento ("João" = "joao" = " JOAO "). Usada no índice
@@ -30,8 +30,8 @@ export const profiles = pgTable(
   },
   (t) => [
     uniqueIndex("perfis_apelido_unico").on(nicknameKey(sql`${t.displayName}`)),
-    pgPolicy("perfis_ler_proprio", { for: "select", to: "authenticated", using: sql`auth.uid() = ${t.id}` }),
-    pgPolicy("perfis_editar_proprio", { for: "update", to: "authenticated", using: sql`auth.uid() = ${t.id}` }),
+    pgPolicy("perfis_ler_proprio", { for: "select", to: "authenticated", using: sql`(select auth.uid()) = ${t.id}` }),
+    pgPolicy("perfis_editar_proprio", { for: "update", to: "authenticated", using: sql`(select auth.uid()) = ${t.id}` }),
   ],
 ).enableRLS();
 
@@ -61,7 +61,7 @@ export const gameTableMembers = pgTable(
   (t) => [
     primaryKey({ columns: [t.tableId, t.userId] }),
     index("membros_usuario_idx").on(t.userId),
-    pgPolicy("membros_ler_proprio", { for: "select", to: "authenticated", using: sql`auth.uid() = ${t.userId}` }),
+    pgPolicy("membros_ler_proprio", { for: "select", to: "authenticated", using: sql`(select auth.uid()) = ${t.userId}` }),
   ],
 ).enableRLS();
 
@@ -251,7 +251,7 @@ export const characters = pgTable(
     pgPolicy("personagens_ler_dono_ou_mestre", {
       for: "select",
       to: "authenticated",
-      using: sql`${t.ownerId} = auth.uid() or ${isMaster(t.tableId)}`,
+      using: sql`${t.ownerId} = (select auth.uid()) or ${isMaster(t.tableId)}`,
     }),
   ],
 ).enableRLS();
@@ -328,7 +328,7 @@ export const tokens = pgTable(
     pgPolicy("tokens_ler_membro", {
       for: "select",
       to: "authenticated",
-      using: sql`exists (select 1 from cenas s join membros m on m.mesa_id = s.mesa_id where s.id = ${t.sceneId} and m.usuario_id = auth.uid())`,
+      using: sql`exists (select 1 from cenas s join membros m on m.mesa_id = s.mesa_id where s.id = ${t.sceneId} and m.usuario_id = (select auth.uid()))`,
     }),
   ],
 ).enableRLS();

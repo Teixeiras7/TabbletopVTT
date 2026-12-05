@@ -1,0 +1,10 @@
+ALTER POLICY "personagens_ler_dono_ou_mestre" ON "personagens" TO authenticated USING ("personagens"."dono_id" = (select auth.uid()) or exists (select 1 from mesas g where g.id = "personagens"."mesa_id" and g.dono_id = (select auth.uid())));--> statement-breakpoint
+ALTER POLICY "mensagens_ler_membro" ON "mensagens" TO authenticated USING (exists (select 1 from membros m where m.mesa_id = "mensagens"."mesa_id" and m.usuario_id = (select auth.uid())));--> statement-breakpoint
+ALTER POLICY "membros_ler_proprio" ON "membros" TO authenticated USING ((select auth.uid()) = "membros"."usuario_id");--> statement-breakpoint
+ALTER POLICY "mesas_ler_membro" ON "mesas" TO authenticated USING (exists (select 1 from membros m where m.mesa_id = "mesas"."id" and m.usuario_id = (select auth.uid())));--> statement-breakpoint
+ALTER POLICY "infos_ler_visiveis" ON "infos" TO authenticated USING (exists (select 1 from membros m where m.mesa_id = "infos"."mesa_id" and m.usuario_id = (select auth.uid())) and (not "infos"."oculta" or exists (select 1 from mesas g where g.id = "infos"."mesa_id" and g.dono_id = (select auth.uid()))));--> statement-breakpoint
+ALTER POLICY "perfis_ler_proprio" ON "perfis" TO authenticated USING ((select auth.uid()) = "perfis"."id");--> statement-breakpoint
+ALTER POLICY "perfis_editar_proprio" ON "perfis" TO authenticated USING ((select auth.uid()) = "perfis"."id");--> statement-breakpoint
+ALTER POLICY "cenas_ler_membro" ON "cenas" TO authenticated USING (exists (select 1 from membros m where m.mesa_id = "cenas"."mesa_id" and m.usuario_id = (select auth.uid())));--> statement-breakpoint
+ALTER POLICY "cenas_editar_mestre" ON "cenas" TO authenticated USING (exists (select 1 from mesas g where g.id = "cenas"."mesa_id" and g.dono_id = (select auth.uid())));--> statement-breakpoint
+ALTER POLICY "tokens_ler_membro" ON "tokens" TO authenticated USING (exists (select 1 from cenas s join membros m on m.mesa_id = s.mesa_id where s.id = "tokens"."cena_id" and m.usuario_id = (select auth.uid())));
