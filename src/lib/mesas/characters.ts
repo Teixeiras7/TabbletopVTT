@@ -2,7 +2,7 @@ import "server-only";
 import { LIMITS, limitMessage } from "./limits";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, gameTableMembers, gameTables, profiles, scenes, tokens, type CharacterNote, type InventoryItem, type Negotiation } from "@/lib/db/schema";
+import { characters, gameTableMembers, gameTables, profiles, combats, tokens, type CharacterNote, type InventoryItem, type Negotiation } from "@/lib/db/schema";
 import { getCatalog, getCatalogIndex } from "@/lib/catalog/db";
 import type { Equipment } from "@/lib/catalog/schemas";
 import type { ActionCost } from "@/lib/catalog/schemas";
@@ -591,9 +591,9 @@ async function saveState(characterId: string, state: unknown, patch: Record<stri
 /** O personagem está num combate em andamento? E é a vez dele? (conjurar em combate só na própria vez). */
 async function combatStatus(characterId: string) {
   const rows = await db
-    .select({ combat: scenes.combat })
+    .select({ combat: combats.state })
     .from(tokens)
-    .innerJoin(scenes, eq(tokens.sceneId, scenes.id))
+    .innerJoin(combats, eq(tokens.sceneId, combats.sceneId))
     .where(eq(tokens.characterId, characterId));
   const combat = rows.map((r) => r.combat).find((c) => c?.order.some((i) => i.characterId === characterId));
   return { inCombat: !!combat, myTurn: combat?.order[combat.turn]?.characterId === characterId };

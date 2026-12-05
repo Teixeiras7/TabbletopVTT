@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { and, eq, like, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, chatMessages, gameTableMembers, gameTables, profiles, scenes, tokens } from "@/lib/db/schema";
+import { characters, chatMessages, combats, gameTableMembers, gameTables, profiles, scenes, tokens } from "@/lib/db/schema";
 import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
 import { TAG, caster, details } from "@/test/fixtures";
 import { catalogFromFiles } from "@/lib/catalog/data";
@@ -140,12 +140,15 @@ describe("combate: início, turno e fim", () => {
       { sceneId, characterId: b, x: 1, y: 0 },
     ]);
   });
-  const combat = async () => (await db.select({ c: scenes.combat }).from(scenes).where(eq(scenes.id, sceneId)))[0]!.c;
+  // O combate mora em `combates` (só o servidor lê); `cenas.combate` não é mais usada.
+  const combat = async () => (await db.select({ c: combats.state }).from(combats).where(eq(combats.sceneId, sceneId)))[0]?.c ?? null;
+  const oldColumn = async () => (await db.select({ c: scenes.combat }).from(scenes).where(eq(scenes.id, sceneId)))[0]!.c;
 
   it("startCombat: uma iniciativa só", async () => {
     const r = await Promise.all([startCombat(sceneId, master), startCombat(sceneId, master)]);
     expect(oks(r)).toBe(1);
     expect(await combat()).toMatchObject({ round: 1, turn: 0 });
+    expect(await oldColumn()).toBeNull();
   });
 
   it("conjurar em combate só na vez do personagem; Nova rodada recusada", async () => {

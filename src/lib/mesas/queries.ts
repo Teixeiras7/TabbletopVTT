@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { gameTableMembers, gameTables, profiles, scenes, tokens } from "@/lib/db/schema";
+import { combats, gameTableMembers, gameTables, profiles, scenes, tokens } from "@/lib/db/schema";
 import { boardCells, relocate, type BoardImage } from "./map";
 import { generateInviteCode } from "./invite-code";
 import { roleOf, type MesaRole } from "./roles";
@@ -149,9 +149,14 @@ export async function deleteTable(tableId: string, userId: string): Promise<bool
 /** Retorna null quando a mesa não existe OU o usuário não participa dela. */
 export async function getSceneForMember(tableId: string, userId: string) {
   const [row] = await db
-    .select({ scene: scenes, ownerId: gameTables.ownerId })
+    // Colunas listadas (nunca a linha inteira): a coluna antiga `combate` pode sair do banco sem quebrar isto.
+    .select({
+      scene: { id: scenes.id, gridSize: scenes.gridSize, backgroundUrl: scenes.backgroundUrl, combat: combats.state },
+      ownerId: gameTables.ownerId,
+    })
     .from(scenes)
     .innerJoin(gameTables, eq(scenes.tableId, gameTables.id))
+    .leftJoin(combats, eq(combats.sceneId, scenes.id))
     .innerJoin(
       gameTableMembers,
       and(eq(gameTableMembers.tableId, gameTables.id), eq(gameTableMembers.userId, userId)),

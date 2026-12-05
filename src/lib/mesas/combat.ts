@@ -1,8 +1,8 @@
 import "server-only";
-import { CHANGED_MEANWHILE, updateIfUnchanged } from "@/lib/db/guarded";
+import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, gameTables, scenes, tokens } from "@/lib/db/schema";
+import { characters, combats, gameTables, scenes, tokens } from "@/lib/db/schema";
 import { getCatalogIndex } from "@/lib/catalog/db";
 import { evaluateCharacter, type CatalogIndex } from "@/lib/engine/character";
 import { endsRound, nextTurn, rollInitiative, type CombatState, type Initiative } from "@/lib/engine/combat";
@@ -11,15 +11,17 @@ import { isTableMember, startTurnState, turnStartState } from "./characters";
 import { choicesSchema, detailsSchema } from "./character-schemas";
 
 // Combate da cena: o Mestre inicia (todos no mapa rolam iniciativa), o dono do personagem da vez (ou o Mestre)
-// encerra o turno, e o Mestre encerra o combate. O estado fica em `cenas.combate` e chega a todos pelo Realtime.
+// encerra o turno, e o Mestre encerra o combate. O estado fica em `combates` (só o servidor lê); gravar ali sobe
+// `cenas.versao` (trigger), e o mapa de cada um busca o que mudou.
 
 type Result = { ok: true } | { ok: false; error: string };
 
 async function sceneInfo(sceneId: string) {
   const [row] = await db
-    .select({ tableId: scenes.tableId, combat: scenes.combat, ownerId: gameTables.ownerId })
+    .select({ tableId: scenes.tableId, combat: combats.state, ownerId: gameTables.ownerId })
     .from(scenes)
     .innerJoin(gameTables, eq(scenes.tableId, gameTables.id))
+    .leftJoin(combats, eq(combats.sceneId, scenes.id))
     .where(eq(scenes.id, sceneId))
     .limit(1);
   return row ?? null;
@@ -48,12 +50,22 @@ function withInitiative(idx: CatalogIndex, rows: Awaited<ReturnType<typeof onMap
 const initiativeCards = (list: Initiative[]) =>
   list.map((i) => ({ title: "Iniciativa", total: i.total, label: i.name, detail: `2d6 (${i.rolls.join(" + ")}) + ${i.bonus} = ${i.total}`, dice: i.rolls }));
 
+const json = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
+
 /**
- * Grava o combate só se ele ainda for o lido (`seen`: rodada, vez e ordem inteiros; null = sem combate). Dois
- * "Encerrar turno" juntos avançam um turno só; "Encerrar combate" no meio de um turno não é desfeito por ele.
+ * Grava (ou apaga, com `next` null) o combate só se ele ainda for o lido (`seen`: rodada, vez e ordem inteiros;
+ * null = sem combate, ou seja, começar: só um começa). Dois "Encerrar turno" juntos avançam um turno só;
+ * "Encerrar combate" no meio de um turno não é desfeito por ele.
  */
-async function save(sceneId: string, seen: CombatState | null, combat: CombatState | null) {
-  return updateIfUnchanged(scenes, { column: scenes.id, value: sceneId }, [[scenes.combat, seen]], { combat });
+const writeCombat = (sceneId: string, seen: CombatState | null, next: CombatState | null) =>
+  seen === null
+    ? sql`insert into ${combats} (cena_id, estado) values (${sceneId}, ${json(next)}::jsonb) on conflict (cena_id) do nothing returning 1`
+    : next === null
+      ? sql`delete from ${combats} where ${combats.sceneId} = ${sceneId} and ${combats.state} = ${json(seen)}::jsonb returning 1`
+      : sql`update ${combats} set estado = ${json(next)}::jsonb where ${combats.sceneId} = ${sceneId} and ${combats.state} = ${json(seen)}::jsonb returning 1`;
+
+async function save(sceneId: string, seen: CombatState, combat: null) {
+  return (await db.execute(writeCombat(sceneId, seen, combat))).length > 0;
 }
 
 /**
@@ -66,13 +78,8 @@ async function save(sceneId: string, seen: CombatState | null, combat: CombatSta
 async function saveTurn(sceneId: string, seen: CombatState | null, next: CombatState) {
   const characterId = next.order[next.turn]?.characterId;
   const start = characterId ? await turnStartState(characterId) : null;
-  const json = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
   const [row] = await db.execute<{ scene: number; sheet: number }>(sql`
-    with scene as (
-      update ${scenes} set ${sql.identifier(scenes.combat.name)} = ${json(next)}::jsonb
-      where ${scenes.id} = ${sceneId} and ${scenes.combat} is not distinct from ${json(seen)}::jsonb
-      returning 1
-    ), sheet as (
+    with scene as (${writeCombat(sceneId, seen, next)}), sheet as (
       update ${characters} set ${sql.identifier(characters.state.name)} = ${json(start?.state)}::jsonb
       where ${start ? sql`${characters.id} = ${characterId} and ${characters.state} is not distinct from ${json(start.seen)}::jsonb` : sql`false`}
         and exists (select 1 from scene)
