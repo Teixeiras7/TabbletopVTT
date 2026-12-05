@@ -6,6 +6,7 @@ import { fieldErrorsOf } from "@/lib/forms";
 import { createMesaSchema, joinMesaSchema, mesaIdSchema, updateMesaSchema } from "@/lib/mesas/schemas";
 import { createTable, deleteTable, joinTableByCode, leaveTable, updateTable } from "@/lib/mesas/queries";
 import { removeTableImages } from "@/lib/mesas/storage";
+import { limitMessage } from "@/lib/mesas/limits";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type CreateMesaState = {
@@ -40,8 +41,15 @@ export async function createMesaAction(
     return { status: "error", fieldErrors: fieldErrorsOf(parsed.error) };
   }
 
-  const table = await createTable(user.id, parsed.data);
-  redirect(`/mesas/${table.id}`);
+  let tableId: string;
+  try {
+    tableId = (await createTable(user.id, parsed.data)).id;
+  } catch (error) {
+    const message = limitMessage(error);
+    if (!message) throw error;
+    return { status: "error", message };
+  }
+  redirect(`/mesas/${tableId}`);
 }
 
 export async function joinMesaAction(

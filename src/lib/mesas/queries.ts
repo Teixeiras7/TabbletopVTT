@@ -236,3 +236,36 @@ export function updateSceneGridSize(sceneId: string, userId: string, gridSize: n
 export function updateSceneBackground(sceneId: string, userId: string, background: { url: string; width: number; height: number } | null) {
   return changeBoard(sceneId, userId, { background });
 }
+
+/** O Mestre tira um jogador da mesa (nunca a si mesmo). Os personagens dele ficam; o Mestre continua mexendo neles. */
+export async function kickMember(tableId: string, masterId: string, userId: string): Promise<boolean> {
+  if (userId === masterId) return false;
+  const removed = await db
+    .delete(gameTableMembers)
+    .where(
+      and(
+        eq(gameTableMembers.tableId, tableId),
+        eq(gameTableMembers.userId, userId),
+        sql`exists (select 1 from ${gameTables} where ${gameTables.id} = ${tableId} and ${gameTables.ownerId} = ${masterId})`,
+      ),
+    )
+    .returning({ userId: gameTableMembers.userId });
+  return removed.length > 0;
+}
+
+/** Código de convite novo (o antigo para de valer). Só o Mestre. Null se não é o Mestre. */
+export async function regenerateInviteCode(tableId: string, masterId: string): Promise<string | null> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const [row] = await db
+        .update(gameTables)
+        .set({ inviteCode: generateInviteCode() })
+        .where(and(eq(gameTables.id, tableId), eq(gameTables.ownerId, masterId)))
+        .returning({ code: gameTables.inviteCode });
+      return row?.code ?? null;
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+    }
+  }
+  throw new Error("Não foi possível gerar um código de convite único.");
+}

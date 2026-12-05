@@ -1,0 +1,309 @@
+// Etapa 2E: brechas e limites de conta, contra o Postgres de verdade (`npm run test:db`, trava em src/test/db-guard.ts).
+// Contas de teste em auth.users (perfil pela trigger); tudo é apagado no fim, mesmo se falhar.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { characters, chatMessages, gameTableMembers, gameTables, infos, profiles, scenes, tokens } from "@/lib/db/schema";
+import { TAG, caster, details } from "@/test/fixtures";
+import { createTestUser, deleteTestUsers } from "@/test/users";
+import { LIMITS } from "./limits";
+import { createTable, joinTableByCode, kickMember, leaveTable, regenerateInviteCode } from "./queries";
+import { castSpell, createCharacter, createCharacterNote, editInventory, updateCharacterDetails, updateCharacterState } from "./characters";
+import { placeToken, removeToken } from "./tokens";
+import { endTurn, startCombat } from "./combat";
+import { sendChatMessage } from "./chat";
+import { createInfo, deleteInfo, getEditableInfo, updateInfo } from "./infos";
+import { negotiate, setMoney } from "./shop";
+
+const U = "00000000-0000-0000-0000-000000000000";
+const big = (n: number) => "€".repeat(n); // 3 bytes por caractere: o maior texto real que o zod aceita
+const errorOf = (r: { ok: boolean; errors?: string[]; error?: string }) => r.errors?.join(" ") ?? r.error;
+const rejects = async (p: Promise<unknown>) => {
+  try {
+    await p;
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+let master = "";
+let player = "";
+let other = "";
+let tableId = "";
+let sceneId = "";
+
+async function newTable(owner = master, name = `${TAG} brechas`) {
+  const t = await createTable(owner, { name, description: null });
+  return t.id;
+}
+async function newCharacter(owner = player, mesa = tableId) {
+  const [row] = await db
+    .insert(characters)
+    .values({ tableId: mesa, ownerId: owner, name: `${TAG} ${randomUUID().slice(0, 4)}`, choices: caster, details })
+    .returning({ id: characters.id });
+  return row!.id;
+}
+
+beforeAll(async () => {
+  await deleteTestUsers();
+  master = await createTestUser(`${TAG} Mestre brechas`);
+  player = await createTestUser(`${TAG} Jogador brechas`);
+  other = await createTestUser(`${TAG} Outro brechas`);
+  tableId = await newTable();
+  await db.insert(gameTableMembers).values([
+    { tableId, userId: player },
+    { tableId, userId: other },
+  ]);
+  sceneId = (await db.select({ id: scenes.id }).from(scenes).where(eq(scenes.tableId, tableId)))[0]!.id;
+});
+
+afterAll(async () => {
+  await deleteTestUsers();
+  await (globalThis as unknown as { pg?: { end: () => Promise<void> } }).pg?.end();
+});
+
+describe("acesso direto ao banco (REST/Realtime)", () => {
+  it("authenticated só tem SELECT nas 8 tabelas com policy de leitura; anon nada; catálogo fechado", async () => {
+    const rows = await db.execute<{ grantee: string; table_name: string; privilege_type: string }>(sql`
+      select grantee, table_name, privilege_type from information_schema.role_table_grants
+      where table_schema = 'public' and grantee in ('anon', 'authenticated') order by 1, 2, 3`);
+    expect(rows.map((r) => `${r.grantee}:${r.table_name}:${r.privilege_type}`)).toEqual(
+      ["cenas", "infos", "membros", "mensagens", "mesas", "perfis", "personagens", "tokens"].map((t) => `authenticated:${t}:SELECT`),
+    );
+  });
+
+  it("a policy cenas_editar_mestre não existe mais", async () => {
+    const rows = await db.execute(sql`select 1 from pg_policies where policyname = 'cenas_editar_mestre'`);
+    expect(rows.length).toBe(0);
+  });
+});
+
+describe("CHECKs no banco", () => {
+  const fails = (q: ReturnType<typeof sql>) => rejects(db.execute(q));
+
+  it("apelido: 2 a 60 caracteres, sem espaço nas pontas, sem @", async () => {
+    for (const bad of ["A", "x".repeat(61), " Ana", "Ana ", "ana@x"]) {
+      expect(await fails(sql`update ${profiles} set nome = ${bad} where id = ${other}`), bad).toBe(true);
+    }
+    expect(await fails(sql`update ${profiles} set nome = ${"Bê"} where id = ${other}`)).toBe(false);
+    await db.update(profiles).set({ displayName: `${TAG} Outro brechas` }).where(eq(profiles.id, other));
+  });
+
+  it("textos, xp, dinheiro, grid e tokens", async () => {
+    const id = await newCharacter();
+    expect(await fails(sql`update ${gameTables} set nome = ${"x".repeat(61)} where id = ${tableId}`)).toBe(true);
+    expect(await fails(sql`update ${gameTables} set descricao = ${"x".repeat(301)} where id = ${tableId}`)).toBe(true);
+    expect(await fails(sql`update ${characters} set nome = ${"x".repeat(81)} where id = ${id}`)).toBe(true);
+    expect(await fails(sql`update ${scenes} set nome = ${"x".repeat(61)} where id = ${sceneId}`)).toBe(true);
+    expect(await fails(sql`insert into ${chatMessages} (mesa_id, autor_id, autor_nome, texto) values (${tableId}, ${player}, 'x', ${"x".repeat(2001)})`)).toBe(true);
+    expect(await fails(sql`insert into ${infos} (mesa_id, tipo, nome, criado_por) values (${tableId}, 'note', ${"x".repeat(61)}, ${player})`)).toBe(true);
+    expect(await fails(sql`insert into ${infos} (mesa_id, tipo, nome, descricao, criado_por) values (${tableId}, 'note', 'n', ${"x".repeat(5001)}, ${player})`)).toBe(true);
+    for (const xp of [-1, 1001]) expect(await fails(sql`update ${characters} set xp = ${xp} where id = ${id}`), `xp ${xp}`).toBe(true);
+    expect(await fails(sql`update ${characters} set xp = 1000 where id = ${id}`)).toBe(false);
+    for (const d of [-0.5, 1_000_000.5]) expect(await fails(sql`update ${characters} set dinheiro = ${d} where id = ${id}`), `dinheiro ${d}`).toBe(true);
+    expect(await fails(sql`update ${characters} set dinheiro = 1000000 where id = ${id}`)).toBe(false);
+    for (const g of [0, 50, 161]) expect(await fails(sql`update ${scenes} set tamanho_grid = ${g} where id = ${sceneId}`), `grid ${g}`).toBe(true);
+    expect(await fails(sql`update ${scenes} set tamanho_grid = 45 where id = ${sceneId}`)).toBe(false);
+    for (const [x, y] of [[-1, 0], [0, -1], [1001, 0], [0, 1001]]) {
+      expect(await fails(sql`insert into ${tokens} (cena_id, personagem_id, x, y) values (${sceneId}, ${id}, ${x}, ${y})`), `token ${x},${y}`).toBe(true);
+    }
+    expect(await fails(sql`insert into ${tokens} (cena_id, personagem_id, x, y) values (${sceneId}, ${id}, 1000, 1000)`)).toBe(false);
+    expect(await fails(sql`update ${scenes} set fundo_largura = 0, fundo_altura = 10 where id = ${sceneId}`)).toBe(true);
+    await db.delete(characters).where(eq(characters.id, id));
+  });
+
+  it("jsonb: o maior caso real cabe; acima do teto, não", async () => {
+    const id = await newCharacter();
+    const notes = Array.from({ length: LIMITS.notesPerCharacter }, () => ({ id: U, title: big(80), content: big(5000) }));
+    const equipment = (await db.execute<{ id: string }>(sql`select id from equipamentos`)).map((e) => ({ id: e.id, qty: 999999 }));
+    const text = Array.from({ length: LIMITS.textItemsPerCharacter }, () => ({ custom: U, name: big(80), description: big(2000), qty: 9999, price: 1000000 }));
+    const fullDetails = { name: big(80), age: big(40), nationality: big(80), filiation: big(160), organization: big(160), height: big(40), weight: big(40), crimes: big(700), appearance: big(1500) };
+    await db.update(characters).set({ notes, inventory: [...equipment, ...text], details: fullDetails }).where(eq(characters.id, id));
+
+    const tooMany = [...notes, { id: U, title: "a", content: "b" }];
+    expect(await rejects(db.update(characters).set({ notes: tooMany }).where(eq(characters.id, id)))).toBe(true);
+    const tooManyText = [...text, { custom: U, name: "a", description: "", qty: 1 }];
+    expect(await rejects(db.update(characters).set({ inventory: tooManyText }).where(eq(characters.id, id)))).toBe(true);
+    const tooBig = notes.map((n) => ({ ...n, content: big(6000) }));
+    expect(await rejects(db.update(characters).set({ notes: tooBig }).where(eq(characters.id, id)))).toBe(true);
+    expect(await rejects(db.update(characters).set({ details: { ...fullDetails, appearance: big(3000) } }).where(eq(characters.id, id)))).toBe(true);
+    await db.delete(characters).where(eq(characters.id, id));
+  });
+});
+
+describe("tetos de quantidade", () => {
+  it(`mesas criadas por usuário: ${LIMITS.tablesPerUser}, mesmo com dois cliques juntos`, async () => {
+    const owner = await createTestUser(`${TAG} Dono de mesas`);
+    for (let i = 0; i < LIMITS.tablesPerUser - 1; i++) await newTable(owner);
+    const two = await Promise.allSettled([newTable(owner), newTable(owner)]);
+    expect(two.filter((r) => r.status === "fulfilled").length).toBe(1);
+    const failed = two.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(String(failed.reason?.cause?.message ?? failed.reason?.message)).toMatch(/Limite de 10 mesas/);
+    const [row] = await db.execute<{ n: number }>(sql`select count(*)::int n from mesas where dono_id = ${owner}`);
+    expect(row!.n).toBe(LIMITS.tablesPerUser);
+  });
+
+  it(`personagens por mesa: ${LIMITS.charactersPerTable}`, async () => {
+    const mesa = await newTable(master, `${TAG} cheia`);
+    await db.insert(gameTableMembers).values({ tableId: mesa, userId: player });
+    for (let i = 0; i < LIMITS.charactersPerTable; i++) await newCharacter(player, mesa);
+    const r = await createCharacter(mesa, player, caster, { ...details, name: `${TAG} 31` });
+    expect(errorOf(r)).toMatch(/Limite de 30 personagens/);
+  });
+
+  it(`notas (${LIMITS.notesPerCharacter}) e itens de texto (${LIMITS.textItemsPerCharacter}) por personagem`, async () => {
+    const id = await newCharacter();
+    const notes = Array.from({ length: LIMITS.notesPerCharacter }, (_, i) => ({ id: randomUUID(), title: `n${i}`, content: "x" }));
+    const text = Array.from({ length: LIMITS.textItemsPerCharacter }, (_, i) => ({ custom: randomUUID(), name: `i${i}`, description: "", qty: 1 }));
+    await db.update(characters).set({ notes, inventory: text }).where(eq(characters.id, id));
+    expect(errorOf(await createCharacterNote(id, player, { title: "mais", content: "uma" }))).toMatch(/Limite de 30 notas/);
+    expect(errorOf(await editInventory(id, player, { type: "add-custom", name: "mais", description: "", qty: 1 }))).toMatch(/Limite de 50 itens de texto/);
+    expect((await editInventory(id, player, { type: "add-catalog", id: "corda-de-canhamo-6-metros", qty: 1 })).ok).toBe(true); // item da lista não conta
+  });
+
+  it(`infos por mesa: ${LIMITS.infosPerTable}`, async () => {
+    const mesa = await newTable(master, `${TAG} infos`);
+    await db.insert(infos).values(Array.from({ length: LIMITS.infosPerTable }, (_, i) => ({ tableId: mesa, kind: "note" as const, name: `n${i}`, createdBy: master })));
+    const err = await createInfo(mesa, master, { kind: "note", name: "mais", description: "x", imageUrl: null }).catch((e) => e);
+    expect(String(err?.cause?.message ?? err?.message)).toMatch(/Limite de 100 infos/);
+  });
+});
+
+describe("Mestre: expulsar e trocar o código", () => {
+  it("só o Mestre expulsa; não expulsa a si mesmo; o expulso não volta pelo código velho", async () => {
+    const mesa = await newTable(master, `${TAG} expulsar`);
+    const code = (await db.execute<{ code: string }>(sql`select codigo_convite code from mesas where id = ${mesa}`))[0]!.code;
+    await joinTableByCode(player, code);
+    await joinTableByCode(other, code);
+    expect(await kickMember(mesa, other, player)).toBe(false); // jogador não expulsa
+    expect(await kickMember(mesa, master, master)).toBe(false);
+    expect(await kickMember(mesa, master, player)).toBe(true);
+    const members = await db.select({ u: gameTableMembers.userId }).from(gameTableMembers).where(eq(gameTableMembers.tableId, mesa));
+    expect(members.map((m) => m.u).sort()).toEqual([master, other].sort());
+
+    expect(await regenerateInviteCode(mesa, other)).toBeNull();
+    const fresh = await regenerateInviteCode(mesa, master);
+    expect(fresh).toMatch(/^[A-Z0-9]{6,}$/);
+    expect(fresh).not.toBe(code);
+    expect(await joinTableByCode(player, code)).toBeNull();
+    expect(await joinTableByCode(player, fresh!)).toBe(mesa);
+  });
+});
+
+describe("ex-membro não age mais", () => {
+  it("encerrar turno, token, ficha, notas, inventário, loja, magia, chat e infos são recusados", async () => {
+    const mesa = await newTable(master, `${TAG} ex-membro`);
+    await db.insert(gameTableMembers).values({ tableId: mesa, userId: player });
+    const cena = (await db.select({ id: scenes.id }).from(scenes).where(eq(scenes.tableId, mesa)))[0]!.id;
+    const id = await newCharacter(player, mesa);
+    expect(await placeToken(cena, id, player, 1, 1)).toBe(true);
+    expect((await startCombat(cena, master)).ok).toBe(true); // a vez é do personagem do jogador
+    const note = await createInfo(mesa, player, { kind: "note", name: "minha", description: "x", imageUrl: null });
+
+    expect(await leaveTable(mesa, player)).toBe("left");
+    expect((await endTurn(cena, player)).ok).toBe(false);
+    expect(await placeToken(cena, id, player, 2, 2)).toBe(false);
+    expect(await removeToken(cena, id, player)).toBe(false);
+    expect((await updateCharacterState(id, player, { marks: [1, 0, 0, 0, 0, 0] })).ok).toBe(false);
+    expect((await updateCharacterDetails(id, player, { ...details, name: `${TAG} outro` })).ok).toBe(false);
+    expect((await createCharacterNote(id, player, { title: "a", content: "b" })).ok).toBe(false);
+    expect((await editInventory(id, player, { type: "money", money: 999 })).ok).toBe(false);
+    expect((await setMoney(id, player, 999)).ok).toBe(false);
+    expect((await negotiate(id, player, "buy", "INT")).ok).toBe(false);
+    expect((await castSpell(id, player, "acender-fogo")).ok).toBe(false);
+    expect((await createCharacter(mesa, player, caster, details)).ok).toBe(false);
+    expect(await sendChatMessage(mesa, player, "oi")).toBeNull();
+    expect(await createInfo(mesa, player, { kind: "note", name: "n", description: "x", imageUrl: null })).toBeNull();
+    expect(await getEditableInfo(note!.id, player)).toBeNull();
+    expect(await updateInfo(note!.id, player, { name: "mudou", description: "y" })).toBeNull();
+    expect(await deleteInfo(note!.id, player)).toBeNull();
+    // o personagem dele continua na mesa, e o Mestre continua mexendo
+    expect(await placeToken(cena, id, master, 3, 3)).toBe(true);
+    expect((await endTurn(cena, master)).ok).toBe(true);
+  });
+
+  it("imagem do personagem: a policy do Storage recusa o ex-membro (cliente do próprio usuário)", async () => {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+    const admin = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+    const email = `teste-auto-${randomUUID().slice(0, 8)}@exemplo.test`;
+    const password = `Ta1${randomUUID()}`; // só existe dentro do teste
+    const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { display_name: `${TAG} Imagem` } });
+    expect(error).toBeNull();
+    const userId = data.user!.id;
+    const mesa = await newTable(master, `${TAG} imagem`);
+    await db.insert(gameTableMembers).values({ tableId: mesa, userId });
+    const id = await newCharacter(userId, mesa);
+    const client = createClient(url, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
+    expect((await client.auth.signInWithPassword({ email, password })).error).toBeNull();
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const path = `${mesa}/${id}/image`;
+    const bucket = client.storage.from("character-images");
+    expect((await bucket.upload(path, png, { upsert: true, contentType: "image/png" })).error).toBeNull(); // membro: pode
+    await leaveTable(mesa, userId);
+    expect((await bucket.upload(path, png, { upsert: true, contentType: "image/png" })).error).not.toBeNull(); // ex-membro: não
+    await admin.storage.from("character-images").remove([path]);
+  });
+});
+
+describe("Storage: imagem de info só com o nome exato de uma info de imagem que existe", () => {
+  it("Mestre envia para a info dele; id inventado, nota ou nome com sufixo são recusados", async () => {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+    const admin = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+    const email = `teste-auto-${randomUUID().slice(0, 8)}@exemplo.test`;
+    const password = `Ta1${randomUUID()}`; // só existe dentro do teste
+    const { data } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { display_name: `${TAG} Mestre img` } });
+    const owner = data.user!.id;
+    const mesa = await newTable(owner, `${TAG} info img`);
+    const image = await createInfo(mesa, owner, { kind: "image", name: "mapa", description: null, imageUrl: null });
+    const note = await createInfo(mesa, owner, { kind: "note", name: "nota", description: "x", imageUrl: null });
+    const client = createClient(url, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
+    expect((await client.auth.signInWithPassword({ email, password })).error).toBeNull();
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const bucket = client.storage.from("info-images");
+    const put = async (name: string) => (await bucket.upload(name, png, { upsert: true, contentType: "image/png" })).error === null;
+    expect(await put(`${mesa}/${image!.id}`)).toBe(true);
+    expect(await put(`${mesa}/${randomUUID()}`)).toBe(false);
+    expect(await put(`${mesa}/${note!.id}`)).toBe(false);
+    expect(await put(`${mesa}/${image!.id}x`)).toBe(false);
+    await admin.storage.from("info-images").remove([`${mesa}/${image!.id}`]);
+  });
+});
+
+describe("conta apagada", () => {
+  it("mensagem e info ficam na mesa sem autor; info sem autor é do Mestre (jogador comum não edita)", async () => {
+    const gone = await createTestUser(`${TAG} Vai sair`);
+    const mesa = await newTable(master, `${TAG} conta apagada`);
+    await db.insert(gameTableMembers).values([
+      { tableId: mesa, userId: gone },
+      { tableId: mesa, userId: player },
+    ]);
+    const message = await sendChatMessage(mesa, gone, "estive aqui");
+    const note = await createInfo(mesa, gone, { kind: "note", name: "nota dele", description: "x", imageUrl: null });
+    const charId = await newCharacter(gone, mesa);
+
+    await db.execute(sql`delete from auth.users where id = ${gone}`);
+
+    expect(await db.select().from(profiles).where(eq(profiles.id, gone))).toHaveLength(0);
+    expect(await db.select().from(gameTableMembers).where(and(eq(gameTableMembers.tableId, mesa), eq(gameTableMembers.userId, gone)))).toHaveLength(0);
+    expect(await db.select().from(characters).where(eq(characters.id, charId))).toHaveLength(0);
+    const [msg] = await db.select().from(chatMessages).where(eq(chatMessages.id, message!.id));
+    expect([msg?.authorId, msg?.authorName]).toEqual([null, `${TAG} Vai sair`]);
+    const [info] = await db.select().from(infos).where(eq(infos.id, note!.id));
+    expect(info?.createdBy).toBeNull();
+
+    expect(await getEditableInfo(note!.id, player)).toBeNull();
+    expect(await updateInfo(note!.id, player, { name: "mudei", description: "y" })).toBeNull();
+    expect(await deleteInfo(note!.id, player)).toBeNull();
+    expect(await updateInfo(note!.id, master, { name: "do Mestre agora", description: "y" })).not.toBeNull();
+  });
+
+  it("apagar o Mestre apaga as mesas dele", async () => {
+    const owner = await createTestUser(`${TAG} Mestre que sai`);
+    const mesa = await newTable(owner, `${TAG} some`);
+    await db.execute(sql`delete from auth.users where id = ${owner}`);
+    expect(await db.select().from(gameTables).where(eq(gameTables.id, mesa))).toHaveLength(0);
+  });
+});

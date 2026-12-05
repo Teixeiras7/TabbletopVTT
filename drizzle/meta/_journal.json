@@ -218,6 +218,27 @@
       "when": 1796436766247,
       "tag": "0030_tamanho_do_fundo",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796438894424,
+      "tag": "0031_brechas_e_limites",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796438906411,
+      "tag": "0032_perfil_por_trigger_e_tetos",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796439279517,
+      "tag": "0033_so_select",
+      "breakpoints": true
     }
   ]
 }

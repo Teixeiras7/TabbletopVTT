@@ -11,7 +11,8 @@ export const CHAT_LIMIT = 100;
 
 export type ChatMessage = {
   id: string;
-  authorId: string;
+  /** Null: o autor apagou a conta (a mensagem fica, com `authorName`). */
+  authorId: string | null;
   authorName: string;
   content: string;
   /** Rolagem: mostrada como cartão (título, total, nome; o detalhe dos dados ao passar o mouse). */

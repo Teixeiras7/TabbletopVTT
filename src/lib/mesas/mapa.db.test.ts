@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { eq, like } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, gameTableMembers, gameTables, profiles, scenes, tokens } from "@/lib/db/schema";
+import { characters, gameTableMembers, gameTables, scenes, tokens } from "@/lib/db/schema";
+import { createTestUser, deleteTestUsers } from "@/test/users";
 import { GRID_SIZES } from "./map";
 import { updateSceneBackground, updateSceneGridSize } from "./queries";
 import { placeToken } from "./tokens";
@@ -18,19 +19,14 @@ let middle = "";
 let edge = "";
 let spare = "";
 
-async function cleanup() {
-  await db.delete(gameTables).where(like(gameTables.name, `${TAG}%`));
-  await db.delete(profiles).where(like(profiles.displayName, `${TAG}%`));
-}
+const cleanup = deleteTestUsers;
 const pos = async (characterId: string) =>
   (await db.select({ x: tokens.x, y: tokens.y }).from(tokens).where(eq(tokens.characterId, characterId)))[0];
 
 beforeAll(async () => {
   await cleanup();
-  await db.insert(profiles).values([
-    { id: master, displayName: `${TAG} Mestre mapa` },
-    { id: player, displayName: `${TAG} Jogador mapa` },
-  ]);
+  await createTestUser(`${TAG} Mestre mapa`, master);
+  await createTestUser(`${TAG} Jogador mapa`, player);
   const [mesa] = await db
     .insert(gameTables)
     .values({ name: `${TAG} mapa`, ownerId: master, inviteCode: `TM${randomUUID().slice(0, 6).toUpperCase()}` })

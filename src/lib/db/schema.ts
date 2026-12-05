@@ -1,11 +1,17 @@
-import { boolean, index, integer, jsonb, numeric, pgEnum, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, numeric, pgEnum, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql, type SQL } from "drizzle-orm";
 import type { Archetype, Career, Equipment, Progression, Race, Skill, Action } from "../catalog/schemas";
 import type { CombatState } from "../engine/combat";
+import { GRID_SIZES } from "../mesas/map";
 
 // Banco em português; as chaves em TypeScript ficam como o código já usa.
 // O backend acessa tudo pela conexão privilegiada (ignora RLS). As policies são defesa em profundidade
 // para quem consultar o Supabase direto, e para o Realtime, que respeita RLS.
+
+/** Tamanho máximo de um texto (em caracteres), igual ao zod de quem grava. */
+const maxChars = (name: string, column: unknown, max: number) => check(name, sql`char_length(${column}) <= ${sql.raw(String(max))}`);
+/** Teto em bytes de um jsonb: o maior caso real (todos os tetos cheios, texto de 3 bytes por caractere) com folga. */
+const maxBytes = (name: string, column: unknown, bytes: number) => check(name, sql`octet_length(${column}::text) <= ${sql.raw(String(bytes))}`);
 
 const createdAt = () => timestamp("criado_em", { withTimezone: true }).notNull().defaultNow();
 const isMember = (tableId: unknown) =>
@@ -20,7 +26,10 @@ const isMaster = (tableId: unknown) => sql`exists (select 1 from mesas g where g
 export const nicknameKey = (value: SQL) =>
   sql`lower(translate(btrim(${value}), 'ÁÀÂÃÄÅáàâãäåÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûüÇçÑñÝýÿ', 'AAAAAAaaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCcNnYyy'))`;
 
-/** Dados do usuário (espelha `auth.users`). `nome` é o apelido: único (ver nicknameKey) e usado para entrar. */
+/**
+ * Dados do usuário (espelha `auth.users`, com FK e ON DELETE CASCADE na migration 0032; criado pela trigger
+ * `criar_perfil` no cadastro). `nome` é o apelido: único (ver nicknameKey) e usado para entrar.
+ */
 export const profiles = pgTable(
   "perfis",
   {
@@ -30,6 +39,8 @@ export const profiles = pgTable(
   },
   (t) => [
     uniqueIndex("perfis_apelido_unico").on(nicknameKey(sql`${t.displayName}`)),
+    // 2 a 60, sem espaço nas pontas, sem "@" (o login trata "@" como e-mail).
+    check("perfis_nome_valido", sql`char_length(${t.displayName}) between 2 and 60 and ${t.displayName} = btrim(${t.displayName}) and position('@' in ${t.displayName}) = 0`),
     pgPolicy("perfis_ler_proprio", { for: "select", to: "authenticated", using: sql`(select auth.uid()) = ${t.id}` }),
     pgPolicy("perfis_editar_proprio", { for: "update", to: "authenticated", using: sql`(select auth.uid()) = ${t.id}` }),
   ],
@@ -42,11 +53,15 @@ export const gameTables = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("nome").notNull(),
     description: text("descricao"),
-    ownerId: uuid("dono_id").notNull().references(() => profiles.id),
+    ownerId: uuid("dono_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
     inviteCode: text("codigo_convite").notNull().unique(),
     createdAt: createdAt(),
   },
-  (t) => [pgPolicy("mesas_ler_membro", { for: "select", to: "authenticated", using: isMember(t.id) })],
+  (t) => [
+    maxChars("mesas_nome_tamanho", t.name, 60),
+    maxChars("mesas_descricao_tamanho", t.description, 300),
+    pgPolicy("mesas_ler_membro", { for: "select", to: "authenticated", using: isMember(t.id) }),
+  ],
 ).enableRLS();
 
 /** Participantes da mesa (o criador também). `chatClearedAt`: "limpar chat" só para esta pessoa. */
@@ -54,7 +69,7 @@ export const gameTableMembers = pgTable(
   "membros",
   {
     tableId: uuid("mesa_id").notNull().references(() => gameTables.id, { onDelete: "cascade" }),
-    userId: uuid("usuario_id").notNull().references(() => profiles.id),
+    userId: uuid("usuario_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
     joinedAt: timestamp("entrou_em", { withTimezone: true }).notNull().defaultNow(),
     chatClearedAt: timestamp("chat_limpo_em", { withTimezone: true }),
   },
@@ -77,7 +92,8 @@ export const chatMessages = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     tableId: uuid("mesa_id").notNull().references(() => gameTables.id, { onDelete: "cascade" }),
-    authorId: uuid("autor_id").notNull().references(() => profiles.id),
+    /** Null quando a conta foi apagada: a mensagem fica, com o nome guardado em `autor_nome`. */
+    authorId: uuid("autor_id").references(() => profiles.id, { onDelete: "set null" }),
     authorName: text("autor_nome").notNull(),
     content: text("texto").notNull(),
     /** Rolagem (cartão no chat: título, total, nome, detalhe dos dados). `texto` guarda a versão em texto. */
@@ -88,6 +104,7 @@ export const chatMessages = pgTable(
   },
   (t) => [
     index("mensagens_mesa_criado_idx").on(t.tableId, t.createdAt),
+    maxChars("mensagens_texto_tamanho", t.content, 2000), // o chat aceita 1000; cartões de rolagem são do servidor
     pgPolicy("mensagens_ler_membro", { for: "select", to: "authenticated", using: isMember(t.tableId) }),
   ],
 ).enableRLS();
@@ -227,7 +244,7 @@ export const characters = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     tableId: uuid("mesa_id").notNull().references(() => gameTables.id, { onDelete: "cascade" }),
-    ownerId: uuid("dono_id").notNull().references(() => profiles.id),
+    ownerId: uuid("dono_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
     name: text("nome").notNull(),
     choices: jsonb("escolhas").notNull(),
     details: jsonb("detalhes").notNull(),
@@ -247,6 +264,16 @@ export const characters = pgTable(
   },
   (t) => [
     index("personagens_mesa_idx").on(t.tableId),
+    maxChars("personagens_nome_tamanho", t.name, 80),
+    check("personagens_xp_faixa", sql`${t.xp} between 0 and 1000`),
+    check("personagens_dinheiro_faixa", sql`${t.money} between 0 and 1000000`),
+    // Tetos de src/lib/mesas/limits.ts: 30 notas, 50 itens de texto (os da Lista de Preços não contam).
+    check("personagens_notas_quantidade", sql`jsonb_array_length(${t.notes}) <= 30`),
+    check("personagens_itens_texto_quantidade", sql`jsonb_array_length(jsonb_path_query_array(${t.inventory}, '$[*] ? (exists(@.custom))')) <= 50`),
+    // Maior caso real: notas 459 KB, inventário 330 KB (294 itens da lista + 50 de texto), detalhes 8,5 KB.
+    maxBytes("personagens_notas_bytes", t.notes, 512 * 1024),
+    maxBytes("personagens_inventario_bytes", t.inventory, 384 * 1024),
+    maxBytes("personagens_detalhes_bytes", t.details, 12 * 1024),
     // Ficha completa: dono e Mestre. Os demais veem só o dossiê, entregue pelo backend.
     pgPolicy("personagens_ler_dono_ou_mestre", {
       for: "select",
@@ -277,12 +304,15 @@ export const infos = pgTable(
     name: text("nome").notNull(),
     description: text("descricao"),
     imageUrl: text("imagem_url"),
-    createdBy: uuid("criado_por").notNull().references(() => profiles.id),
+    /** Null quando a conta foi apagada: a info fica e passa a ser tratada como do Mestre (src/lib/mesas/info-rules.ts). */
+    createdBy: uuid("criado_por").references(() => profiles.id, { onDelete: "set null" }),
     hidden: boolean("oculta").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
     index("infos_mesa_idx").on(t.tableId),
+    maxChars("infos_nome_tamanho", t.name, 60),
+    maxChars("infos_descricao_tamanho", t.description, 5000),
     pgPolicy("infos_ler_visiveis", {
       for: "select",
       to: "authenticated",
@@ -308,8 +338,11 @@ export const scenes = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    maxChars("cenas_nome_tamanho", t.name, 60),
+    check("cenas_grid_valido", sql`${t.gridSize} in (${sql.raw(GRID_SIZES.join(", "))})`),
+    check("cenas_fundo_tamanho", sql`(${t.backgroundWidth} is null and ${t.backgroundHeight} is null) or (${t.backgroundWidth} > 0 and ${t.backgroundHeight} > 0)`),
+    // Só leitura: o servidor grava pela conexão privilegiada (a policy de UPDATE do Mestre saiu na 0031).
     pgPolicy("cenas_ler_membro", { for: "select", to: "authenticated", using: isMember(t.tableId) }),
-    pgPolicy("cenas_editar_mestre", { for: "update", to: "authenticated", using: isMaster(t.tableId) }),
   ],
 ).enableRLS();
 
@@ -328,6 +361,8 @@ export const tokens = pgTable(
   },
   (t) => [
     unique("tokens_cena_personagem").on(t.sceneId, t.characterId),
+    // Teto largo: o limite real depende do grid e da imagem de fundo (boardCells) e é conferido no servidor.
+    check("tokens_casa_faixa", sql`${t.x} between 0 and 1000 and ${t.y} between 0 and 1000`),
     pgPolicy("tokens_ler_membro", {
       for: "select",
       to: "authenticated",

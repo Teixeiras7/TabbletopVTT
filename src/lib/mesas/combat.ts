@@ -7,7 +7,7 @@ import { getCatalogIndex } from "@/lib/catalog/db";
 import { evaluateCharacter, type CatalogIndex } from "@/lib/engine/character";
 import { endsRound, nextTurn, rollInitiative, type CombatState, type Initiative } from "@/lib/engine/combat";
 import { sendChatRolls } from "./chat";
-import { startTurnState, turnStartState } from "./characters";
+import { isTableMember, startTurnState, turnStartState } from "./characters";
 import { choicesSchema, detailsSchema } from "./character-schemas";
 
 // Combate da cena: o Mestre inicia (todos no mapa rolam iniciativa), o dono do personagem da vez (ou o Mestre)
@@ -106,7 +106,9 @@ export async function endTurn(sceneId: string, userId: string): Promise<Result> 
   if (!scene?.combat) return { ok: false, error: "Não há combate." };
   const current = scene.combat.order[scene.combat.turn];
   const owner = present.find((f) => f.id === current?.characterId)?.ownerId;
-  if (scene.ownerId !== userId && owner !== userId) return { ok: false, error: "Só o dono do personagem da vez ou o Mestre encerra o turno." };
+  // O dono só enquanto participa da mesa: quem saiu ou foi expulso não encerra mais o turno do personagem.
+  const allowed = scene.ownerId === userId || (owner === userId && (await isTableMember(scene.tableId, userId)));
+  if (!allowed) return { ok: false, error: "Só o dono do personagem da vez ou o Mestre encerra o turno." };
 
   const inOrder = new Set(scene.combat.order.map((i) => i.characterId));
   const newcomers = present.filter((f) => !inOrder.has(f.id));

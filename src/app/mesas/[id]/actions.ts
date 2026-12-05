@@ -9,7 +9,7 @@ import { IMAGE_KINDS, imageSize } from "@/lib/mesas/images";
 import { readImage, storagePath, uploadImage } from "@/lib/mesas/storage";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { clearAllChat, clearMyChat, sendChatMessage } from "@/lib/mesas/chat";
-import { masterSceneTable, updateSceneBackground, updateSceneGridSize } from "@/lib/mesas/queries";
+import { kickMember, masterSceneTable, regenerateInviteCode, updateSceneBackground, updateSceneGridSize } from "@/lib/mesas/queries";
 import {
   chatMessageSchema,
   gridSizeSchema,
@@ -132,4 +132,21 @@ export async function combatAction(sceneId: string, action: "start" | "end-turn"
   if (!parsed.success) return { ok: false as const, error: "Pedido inválido." };
   const run = action === "start" ? startCombat : action === "end-turn" ? endTurn : action === "end" ? endCombat : null;
   return run ? run(parsed.data, user.id) : { ok: false as const, error: "Pedido inválido." };
+}
+
+/** Mestre tira um jogador da mesa. O servidor confere que quem pede é o Mestre e que não é ele mesmo. */
+export async function kickMemberAction(tableId: string, userId: string): Promise<{ ok: boolean }> {
+  const user = await requireUser();
+  const parsedTable = mesaIdSchema.safeParse(tableId);
+  const parsedUser = mesaIdSchema.safeParse(userId);
+  if (!parsedTable.success || !parsedUser.success) return { ok: false };
+  return { ok: await kickMember(parsedTable.data, user.id, parsedUser.data) };
+}
+
+/** Mestre gera um código de convite novo; o antigo para de valer. */
+export async function regenerateInviteCodeAction(tableId: string): Promise<{ ok: boolean }> {
+  const user = await requireUser();
+  const parsedTable = mesaIdSchema.safeParse(tableId);
+  if (!parsedTable.success) return { ok: false };
+  return { ok: (await regenerateInviteCode(parsedTable.data, user.id)) !== null };
 }

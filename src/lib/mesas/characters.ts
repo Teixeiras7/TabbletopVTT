@@ -1,4 +1,5 @@
 import "server-only";
+import { LIMITS, limitMessage } from "./limits";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { characters, gameTableMembers, gameTables, profiles, scenes, tokens, type CharacterNote, type InventoryItem, type Negotiation } from "@/lib/db/schema";
@@ -269,11 +270,17 @@ export async function createCharacter(tableId: string, userId: string, rawChoice
   const gear = startingInventory(idx.careers, choices.data.careers, () => crypto.randomUUID());
   if (gear.errors.length) return { ok: false, errors: gear.errors };
 
-  const [row] = await db
-    .insert(characters)
-    .values({ tableId, ownerId: userId, name: sheet.details.name, choices: choices.data, details: sheet.details, money: sheet.gold, inventory: gear.inventory })
-    .returning({ id: characters.id });
-  return row ? { ok: true, id: row.id } : { ok: false, errors: ["Não foi possível salvar."] };
+  try {
+    const [row] = await db
+      .insert(characters)
+      .values({ tableId, ownerId: userId, name: sheet.details.name, choices: choices.data, details: sheet.details, money: sheet.gold, inventory: gear.inventory })
+      .returning({ id: characters.id });
+    return row ? { ok: true, id: row.id } : { ok: false, errors: ["Não foi possível salvar."] };
+  } catch (error) {
+    const message = limitMessage(error); // teto de personagens por mesa (trigger no banco)
+    if (!message) throw error;
+    return { ok: false, errors: [message] };
+  }
 }
 
 const FORBIDDEN: CharacterResult = { ok: false, errors: ["Você não pode alterar este personagem."] };
@@ -350,7 +357,9 @@ export async function createCharacterNote(characterId: string, userId: string, r
   const note = noteSchema.safeParse(raw);
   if (!note.success) return { ok: false, errors: note.error.issues.map((i) => i.message) };
   const id = crypto.randomUUID();
-  const result = await editNotes(characterId, userId, (notes) => [{ id, ...note.data }, ...notes]);
+  const result = await editNotes(characterId, userId, (notes) =>
+    notes.length >= LIMITS.notesPerCharacter ? `Limite de ${LIMITS.notesPerCharacter} notas por personagem.` : [{ id, ...note.data }, ...notes],
+  );
   return result.ok ? { ok: true, id } : result;
 }
 
@@ -408,6 +417,9 @@ export async function editInventory(characterId: string, userId: string, raw: un
     inventory = addItem(inventory, o.id, o.qty);
     changes.push([`item:${o.id}`, names.get(o.id)!, qtyText(had), qtyText(had + o.qty)]);
   } else if (o.type === "add-custom") {
+    if (inventory.filter((i) => !isCatalogItem(i)).length >= LIMITS.textItemsPerCharacter) {
+      return { ok: false, errors: [`Limite de ${LIMITS.textItemsPerCharacter} itens de texto por personagem.`] };
+    }
     const key = crypto.randomUUID();
     inventory = [...inventory, { custom: key, name: o.name, description: o.description, qty: o.qty, price: priceOf(o.price) }];
     changes.push([`item:${key}`, o.name, qtyText(0), qtyText(o.qty)]);

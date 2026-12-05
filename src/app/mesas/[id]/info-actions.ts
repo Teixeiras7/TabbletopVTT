@@ -15,6 +15,7 @@ import type { InfoView } from "@/lib/mesas/info-rules";
 import { infoDescriptionSchema, infoNameSchema, mesaIdSchema } from "@/lib/mesas/schemas";
 import { IMAGE_KINDS, type ImageType } from "@/lib/mesas/images";
 import { readImage, storagePath, uploadImage } from "@/lib/mesas/storage";
+import { limitMessage } from "@/lib/mesas/limits";
 
 // Quem pode o quê é decidido em src/lib/mesas/infos.ts (e info-rules.ts), sempre
 // com o usuário da sessão. Toda escrita devolve a lista já atualizada para o
@@ -28,6 +29,17 @@ const NOT_ALLOWED = "Você não tem permissão para isso.";
 
 function fail(message: string): InfoActionResult {
   return { ok: false, message };
+}
+
+/** createInfo, com o teto de infos por mesa (trigger no banco) virando mensagem. */
+async function tryCreate(...args: Parameters<typeof createInfo>): Promise<InfoView | null | string> {
+  try {
+    return await createInfo(...args);
+  } catch (error) {
+    const message = limitMessage(error);
+    if (!message) throw error;
+    return message;
+  }
 }
 
 async function currentList(tableId: string, userId: string): Promise<InfoActionResult> {
@@ -64,12 +76,13 @@ export async function createNoteInfoAction(
   if (!name.success) return fail(name.error.issues[0]?.message ?? "Nome inválido.");
   if (!description.success) return fail(description.error.issues[0]?.message ?? "Descrição inválida.");
 
-  const created = await createInfo(parsedTable.data, user.id, {
+  const created = await tryCreate(parsedTable.data, user.id, {
     kind: "note",
     name: name.data,
     description: description.data,
     imageUrl: null,
   });
+  if (typeof created === "string") return fail(created);
   return created ? currentList(parsedTable.data, user.id) : fail(NOT_ALLOWED);
 }
 
@@ -82,21 +95,17 @@ export async function createImageInfoAction(tableId: string, formData: FormData)
   const image = await readImage(formData.get("file"), "info");
   if (!image.ok) return fail(image.message);
 
-  // O id nasce aqui porque o caminho da imagem no Storage usa o id da info.
+  // A info nasce antes do arquivo: a policy do Storage só aceita <mesa>/<id> de uma info de imagem que já existe
+  // (assim o número de arquivos fica preso ao teto de infos). Se o envio falhar, a info sai.
   const infoId = randomUUID();
+  const created = await tryCreate(parsedTable.data, user.id, { id: infoId, kind: "image", name: name.data, description: null, imageUrl: null });
+  if (typeof created === "string") return fail(created);
+  if (!created) return fail(NOT_ALLOWED);
   const imageUrl = await uploadInfoImage(parsedTable.data, infoId, image);
-  if (!imageUrl) return fail("Não foi possível enviar a imagem.");
-
-  const created = await createInfo(parsedTable.data, user.id, {
-    id: infoId,
-    kind: "image",
-    name: name.data,
-    description: null,
-    imageUrl,
-  });
-  if (!created) {
+  if (!imageUrl || !(await updateInfo(infoId, user.id, { name: name.data, imageUrl }))) {
+    await deleteInfo(infoId, user.id);
     await removeInfoImage(parsedTable.data, infoId);
-    return fail(NOT_ALLOWED);
+    return fail("Não foi possível enviar a imagem.");
   }
   return currentList(parsedTable.data, user.id);
 }

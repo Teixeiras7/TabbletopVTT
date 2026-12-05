@@ -13,7 +13,8 @@ import {
   nearestGridSizeIndex,
 } from "@/lib/mesas/map";
 import { leaveMesaAction } from "../actions";
-import { removeSceneBackgroundAction, updateGridSizeAction, uploadSceneBackgroundAction } from "./actions";
+import { regenerateInviteCodeAction, removeSceneBackgroundAction, updateGridSizeAction, uploadSceneBackgroundAction } from "./actions";
+import { useRouter } from "next/navigation";
 
 export function ConfigPanel({
   table,
@@ -40,6 +41,28 @@ export function ConfigPanel({
   const [hasBackground, setHasBackground] = useState(scene.backgroundUrl !== null);
   const [clearing, setClearing] = useState(false);
   const [chatMessage, setChatMessage] = useState<string | null>(null);
+  const [renewing, setRenewing] = useState(false);
+  const [codeMessage, setCodeMessage] = useState<string | null>(null);
+  const router = useRouter();
+
+  async function renewCode() {
+    const ok = await confirm("Trocar o código de convite?", {
+      message: "O código e o link atuais param de valer. Quem já está na mesa continua.",
+      confirmLabel: "Trocar",
+    });
+    if (!ok) return;
+    setRenewing(true);
+    setCodeMessage(null);
+    try {
+      const r = await regenerateInviteCodeAction(table.id);
+      if (r.ok) router.refresh();
+      setCodeMessage(r.ok ? "Código trocado." : "Não foi possível trocar o código.");
+    } catch {
+      setCodeMessage("Não foi possível trocar o código.");
+    } finally {
+      setRenewing(false);
+    }
+  }
 
   async function copy(kind: "link" | "code", value: string) {
     try {
@@ -195,6 +218,12 @@ export function ConfigPanel({
         <p className="rounded-md border border-input bg-muted px-3 py-2 text-center font-mono text-sm tracking-widest">
           {table.inviteCode}
         </p>
+        {isMaster && (
+          <Button type="button" variant="ghost" className="w-full" disabled={renewing} onClick={renewCode}>
+            {renewing ? "Trocando…" : "Trocar código"}
+          </Button>
+        )}
+        {codeMessage && <p className="text-sm text-muted-foreground">{codeMessage}</p>}
       </section>
 
       <section className="flex gap-2 border-t border-border pt-4">
