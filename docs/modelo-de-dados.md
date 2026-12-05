@@ -44,12 +44,12 @@ Personagens, criaturas e gigantes-a-vapor têm em comum o que o jogo pede o temp
 
 | Tabela | Conteúdo |
 |---|---|
-| `perfis` | id = id do Supabase Auth, `nome` |
+| `perfis` | id = id do Supabase Auth (FK para `auth.users`, ON DELETE CASCADE), `nome` = apelido (2 a 60, sem espaço nas pontas, sem "@", único sem diferenciar maiúsculas e acentos). Criado pela trigger `criar_perfil` junto com a conta |
 | `mesas` | `nome`, `descricao`, `dono_id` (= Mestre), `codigo_convite` único |
 | `membros` | participantes (o criador também); papel derivado: dono = Mestre, demais = Jogador. `chat_limpo_em` = "limpar chat" pessoal |
-| `mensagens` | chat: `mesa_id`, `autor_id`, `autor_nome`, `texto`. Só as **últimas 100 por mesa** ficam |
+| `mensagens` | chat: `mesa_id`, `autor_id` (null se a conta foi apagada), `autor_nome`, `texto` (≤ 2000). Só as **últimas 100 por mesa** ficam |
 | `personagens` | `escolhas` (ids do catálogo), `detalhes` (nome, idade…), `estado` (dano, ações gastas), `notas` (lista título + texto), `imagem_url`. Nada calculado é gravado |
-| `infos` | aba Infos: `tipo` (imagem/nota), `nome`, `descricao`, `imagem_url`, `criado_por`, `oculta` |
+| `infos` | aba Infos: `tipo` (imagem/nota), `nome`, `descricao`, `imagem_url`, `criado_por` (null se a conta foi apagada: vale como do Mestre), `oculta` |
 | `cenas` | mapa da mesa: `tamanho_grid`, `fundo_url`, `fundo_largura`/`fundo_altura` (pixels lidos do arquivo no servidor; definem as casas válidas dos tokens) |
 | `tokens` | marcador no grid: `cena_id`, `rotulo`, `cor`, `x`/`y` (casa) |
 | catálogo | `racas`, `arquetipos`, `carreiras`, `pericias`, `habilidades`, `magias`, `listas_de_magias`, `conexoes`, `acoes`, `progressao`, `equipamentos` (ver §4) |

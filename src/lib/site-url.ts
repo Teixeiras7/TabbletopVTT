@@ -1,14 +1,13 @@
 import "server-only";
-import { headers } from "next/headers";
 
 /**
- * Origem da requisição atual (funciona em localhost, preview e produção na
- * Vercel sem precisar configurar uma URL fixa por ambiente).
+ * Endereço fixo do site, para links que saem do servidor (confirmação de e-mail, convite). Nunca vem do request
+ * (cabeçalho Host/X-Forwarded-Host pode ser forjado). Na Vercel, SITE_URL é obrigatória; localmente, o padrão é
+ * http://localhost:3000.
  */
-export async function getOrigin(): Promise<string> {
-  const requestHeaders = await headers();
-  const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "localhost:3000";
-  const isLocal = host.startsWith("localhost") || host.startsWith("127.0.0.1");
-  const protocol = requestHeaders.get("x-forwarded-proto") ?? (isLocal ? "http" : "https");
-  return `${protocol}://${host}`;
+export function siteUrl(): string {
+  const fixed = process.env.SITE_URL?.trim();
+  if (fixed) return fixed.replace(/\/+$/, "");
+  if (process.env.VERCEL) throw new Error("SITE_URL não configurada na Vercel.");
+  return "http://localhost:3000";
 }

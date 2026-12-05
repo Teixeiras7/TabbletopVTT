@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/auth/session";
 import { listMyTables } from "@/lib/mesas/queries";
 import { normalizeInviteCode } from "@/lib/mesas/invite-code";
-import { getOrigin } from "@/lib/site-url";
+import { siteUrl } from "@/lib/site-url";
 import { CreateMesaDialog } from "./create-mesa-dialog";
 import { JoinMesaDialog } from "./join-mesa-dialog";
 import { MesaCard } from "./mesa-card";
@@ -12,7 +12,8 @@ export default async function MesasPage({
   searchParams: Promise<{ codigo?: string }>;
 }) {
   const user = await requireUser();
-  const [tables, params, origin] = await Promise.all([listMyTables(user.id), searchParams, getOrigin()]);
+  const [tables, params] = await Promise.all([listMyTables(user.id), searchParams]);
+  const origin = siteUrl();
   const inviteCode = params.codigo ? normalizeInviteCode(params.codigo) : "";
 
   return (

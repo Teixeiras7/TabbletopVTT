@@ -12,14 +12,6 @@ export async function getProfile(userId: string) {
   return profile ?? null;
 }
 
-/**
- * Idempotente: se o perfil já existir (ex. novo login após confirmação de e-mail), não faz nada. O conflito é só pelo
- * id: apelido repetido (índice único) dá erro em vez de criar uma conta sem perfil em silêncio.
- */
-export async function ensureProfile(userId: string, displayName: string) {
-  await db.insert(profiles).values({ id: userId, displayName }).onConflictDoNothing({ target: profiles.id });
-}
-
 /** Já existe alguém com esse apelido (ignorando maiúsculas, acentos e espaços nas pontas)? */
 export async function isNicknameTaken(displayName: string) {
   const [row] = await db

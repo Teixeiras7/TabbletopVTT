@@ -8,7 +8,7 @@ import { LoginForm } from "./login-form";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ redirectTo?: string; error?: string }>;
+  searchParams: Promise<{ redirectTo?: string; error?: string; confirmed?: string }>;
 }) {
   const user = await getCurrentUser();
   if (user) {
@@ -20,7 +20,9 @@ export default async function LoginPage({
   const notice =
     params.error === "confirm_failed"
       ? "Não foi possível confirmar seu e-mail. O link pode ter expirado — tente se cadastrar novamente."
-      : undefined;
+      : params.confirmed
+        ? "E-mail confirmado. Faça login."
+        : undefined;
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden p-6">

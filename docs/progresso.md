@@ -883,3 +883,16 @@ Tipos, lint e 49 testes de regra ok. **No Chrome**: Mestre iniciou o combate com
 - **Testes:** `combat.test.ts` (N6, N7, falhavam antes), `map.test.ts` (contas, borda em todos os grids, 45 → 80 → 45 com imagem 1000×1440), `images.test.ts` (tamanho de PNG/JPEG/WebP gerados pelo Chrome e WebP VP8/VP8L), `mapa.db.test.ts` (banco: 45 → 80 → 45, borda aceita/recusada nos 18 grids, trocar/remover fundo, jogador não muda o grid).
 - **Chrome** (conta de teste, apagada no fim junto com o arquivo do Storage): fundo 1000×1440 enviado pela tela, token na última casa, grid 40 → 45 → 80 → 45. Na segunda aba, amostrando a posição a cada quadro, uma única mudança por troca, sempre dentro do mapa: (24,35) → (21,31) → (11,17) → (20,31).
 - **Limite conhecido:** ao recolocar, dois tokens podem cair na mesma casa (nada impede tokens empilhados hoje).
+
+## Etapa 2E — brechas e limites de conta (2026-12-05)
+
+- **Migrations:** 0031 (CHECKs, ON DELETE, `autor_id`/`criado_por` anuláveis com SET NULL, sai `cenas_editar_mestre`), 0032 (FK `perfis` → `auth.users`, trigger `criar_perfil`, triggers de teto, policy de `info-images` com nome exato), 0033 (sem TRUNCATE/REFERENCES/TRIGGER/MAINTAIN para `anon`/`authenticated`, também no padrão das tabelas futuras). Os 2 perfis reais passaram nas regras novas antes de aplicar.
+- **Achado:** o padrão do projeto Supabase dava TRUNCATE, REFERENCES, TRIGGER e MAINTAIN a `anon` e `authenticated` em toda tabela nova; o teste de permissões pegou, e a 0033 tirou.
+- **Tetos:** 10 mesas por usuário, 30 personagens e 100 infos por mesa (trigger com trava: dois cliques juntos, só um passa — testado), 30 notas e 50 itens de texto por personagem. Pior caso de banco de uma conta: perto de 290 MB (10 mesas cheias, texto de 3 bytes); o real é muito menor (o Postgres comprime).
+- **Mestre:** expulsar (painel Jogadores) e trocar o código (Configuração). **Ex-membro:** `endTurn` passou a conferir a participação; o resto já conferia (testado: turno, token, ficha, notas, inventário, loja, magia, chat, infos, imagem no Storage).
+- **Cadastro:** perfil pela trigger; `ensureProfile` saiu. `SITE_URL` fixa (obrigatória na Vercel). `/auth/confirm` passou a aceitar `?code=`: com o modelo padrão de e-mail, o link caía em "confirmação falhou" (bug reproduzido no teste antes da correção).
+- **Testes:** `brechas.db.test.ts` (15), `cadastro.db.test.ts` (3, pela Admin API), `route.test.ts` da confirmação (4). Os testes de banco agora criam contas em `auth.users` (`src/test/users.ts`) e apagam no fim.
+- **Chrome** (conta de teste, apagada no fim junto com o arquivo do Storage): expulsar, trocar o código e criar imagem nas Infos com a ordem nova.
+- **Pendente:** cadastro de ponta a ponta pelo formulário com e-mail de verdade. O Supabase recusa endereço de teste sem servidor de e-mail ("E-mail inválido"); precisa de um endereço real ou de SMTP próprio.
+- **Painel do Supabase:** senha mínima 8; Site URL e Redirect URLs; SMTP próprio. **Vercel:** `SITE_URL`.
+- **Limite conhecido:** Storage, pior caso de uma conta hostil com envio direto pela API: 10 mesas × (100 imagens de info × 2 MB + 30 personagens × 1 MB + fundo 3 MB), mais que os 750 MB. As imagens reais, reduzidas e em WebP, ficam em centenas de KB.

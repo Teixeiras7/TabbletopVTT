@@ -213,6 +213,17 @@ Cada função recebe dados estruturados (o estado relevante já carregado) e ret
 - **Segredos**: o app não usa a chave de serviço do Supabase (`SUPABASE_SERVICE_ROLE_KEY`); ela só serve a scripts locais de teste e não deve ir para o deploy.
 - **Pendências para antes de abrir ao público**: limitar tentativas de login e de código de convite (o Supabase Auth já limita por IP, mas chamadas vindas da Vercel compartilham IPs de saída; avaliar um limitador compartilhado, como Upstash), cadastrar em Authentication > URL Configuration do Supabase apenas os domínios reais em `Site URL`/`Redirect URLs`, e revisar a política de senha no painel.
 
+## 12.2 Brechas e limites de conta (Etapa 2E) — vale sobre o texto acima
+
+- **Acesso direto (REST/Realtime):** `anon` nada; `authenticated` só SELECT nas 8 tabelas com policy de leitura (0027), sem TRUNCATE/REFERENCES/TRIGGER/MAINTAIN, também nas tabelas futuras (0033). Catálogo fechado. Sem policy de escrita (a `cenas_editar_mestre` saiu na 0031).
+- **CHECKs** (0031): tamanhos de texto iguais ao zod, `xp` 0–1000, `dinheiro` 0–1.000.000, `tamanho_grid` só os de `GRID_SIZES`, `tokens.x/y` 0–1000 (teto largo: o limite real é `boardCells`, no servidor), jsonb com teto de bytes pelo maior caso real (notas 512 KiB, inventário 384 KiB, detalhes 12 KiB).
+- **Tetos de quantidade** (`src/lib/mesas/limits.ts`): 10 mesas criadas por usuário, 30 personagens por mesa, 100 infos por mesa (triggers que travam a linha "pai" antes de contar, erro `TE001` com a mensagem), 30 notas e 50 itens de texto por personagem (CHECK na lista e conferência no servidor).
+- **Conta = perfil:** trigger `criar_perfil` (SECURITY DEFINER, `search_path` vazio) em `auth.users`; apelido inválido ou repetido desfaz a conta inteira. Apagar a conta apaga perfil, mesas dela, participações e personagens; mensagens e infos ficam sem autor (info sem autor é do Mestre).
+- **Mestre** expulsa jogador (os personagens ficam) e troca o código de convite. **Ex-membro** não age: toda escrita confere a participação (inclusive encerrar turno), e as policies do Storage também.
+- **Imagem de info:** a info nasce antes do arquivo; a policy só aceita `<mesa>/<id>` de uma info de imagem existente (o número de arquivos fica preso ao teto de infos).
+- **Links do servidor** (confirmação, convite) usam `SITE_URL` (obrigatória na Vercel), nunca o Host do request. `/auth/confirm` aceita `?code=` (modelo padrão de e-mail, PKCE) e `token_hash`; se a troca do código falhar (outro navegador), o e-mail já está confirmado e a tela pede login.
+- **No painel do Supabase (fora do código):** senha mínima de 8 caracteres; Site URL e Redirect URLs com o domínio real e `http://localhost:3000/**`; SMTP próprio antes de abrir para outras pessoas (o padrão manda poucos e-mails por hora e recusa domínios sem servidor de e-mail).
+
 ## 13. Riscos e pontos de escalada futura
 
 - **Volume de eventos por mesa**: se no futuro o jogo exigir sincronização muito frequente (ex.: arrastar token em tempo real quadro a quadro, não só posição final), Broadcast do Supabase ainda resolve, mas vale reavaliar; um servidor de sala com estado em memória (Durable Object/PartyKit) só se justifica se isso se tornar o caso comum, não o de exceção.

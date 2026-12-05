@@ -5,8 +5,8 @@ import { signUpSchema } from "@/lib/auth/schemas";
 import { mapAuthError } from "@/lib/auth/errors";
 import { fieldErrorsOf } from "@/lib/forms";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { ensureProfile, isNicknameTaken } from "@/lib/db/profiles";
-import { getOrigin } from "@/lib/site-url";
+import { isNicknameTaken } from "@/lib/db/profiles";
+import { siteUrl } from "@/lib/site-url";
 
 export type SignUpState = {
   status: "idle" | "error" | "confirm_email";
@@ -34,18 +34,22 @@ export async function signUpAction(
     return { status: "error", fieldErrors: { displayName: "Esse apelido já está em uso. Escolha outro." } };
   }
   const supabase = await createSupabaseServerClient();
-  const origin = await getOrigin();
 
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
       data: { display_name: displayName },
-      emailRedirectTo: `${origin}/auth/confirm`,
+      emailRedirectTo: `${siteUrl()}/auth/confirm`,
     },
   });
 
   if (error) {
+    // O perfil nasce na trigger do banco junto com a conta: apelido repetido num cadastro simultâneo desfaz tudo e
+    // volta aqui como erro do Supabase.
+    if (await isNicknameTaken(displayName)) {
+      return { status: "error", fieldErrors: { displayName: "Esse apelido já está em uso. Escolha outro." } };
+    }
     return { status: "error", message: mapAuthError(error) };
   }
 
@@ -53,21 +57,8 @@ export async function signUpAction(
     return { status: "error", message: "Não foi possível criar a conta. Tente novamente." };
   }
 
-  // Quando o e-mail já está cadastrado, o Supabase não retorna erro (para
-  // não revelar quais e-mails já existem) — devolve um usuário "fake", com
-  // id diferente do real e identities: []. Nesse caso não criamos perfil
-  // (o id não corresponde a ninguém em auth.users) e mostramos a mesma
-  // mensagem de "confirme seu e-mail", preservando a mesma proteção contra
-  // enumeração de contas que o próprio Supabase já aplica.
-  const isExistingUser = data.user.identities?.length === 0;
-
-  if (!isExistingUser) {
-    // O id vem do Supabase Auth: é a mesma identidade usada no banco da
-    // aplicação, nunca um id gerado à parte. Criado mesmo sem confirmação
-    // de e-mail ainda, para não haver usuário autenticável sem perfil.
-    await ensureProfile(data.user.id, displayName);
-  }
-
+  // E-mail já cadastrado: o Supabase devolve um usuário "fake" sem erro (não revela quais e-mails existem), e a
+  // tela mostra o mesmo "confirme seu e-mail". O perfil de quem é novo já foi criado pela trigger do banco.
   if (!data.session) {
     return { status: "confirm_email" };
   }
