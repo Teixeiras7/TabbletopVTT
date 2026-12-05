@@ -656,16 +656,28 @@ export async function magicNewRound(characterId: string, userId: string) {
   return { ok: true as const };
 }
 
-/** Início do turno no combate: ações zeradas e rodada de magia (sem checar dono: chamado pelo servidor do combate). */
+/**
+ * Estado de início de turno no combate: ações zeradas e rodada de magia (foco = ARC, fadiga − ARC). Devolve o estado
+ * lido (`seen`, para a gravação condicional) e o novo; quem grava é o combate (junto com a vez) ou startTurnState.
+ */
+export async function turnStartState(characterId: string) {
+  const [row] = await db.select({ state: characters.state, choices: characters.choices, details: characters.details, xp: characters.xp }).from(characters).where(eq(characters.id, characterId)).limit(1);
+  if (!row) return null;
+  const choices = choicesSchema.safeParse(row.choices);
+  const details = detailsSchema.safeParse(row.details);
+  const sheet = choices.success && details.success ? evaluateCharacter(await getCatalogIndex(), choices.data, details.data, row).sheet : null;
+  const arc = sheet?.attributes.ARC ?? 0;
+  const prev = characterStateSchema.safeParse(row.state ?? {});
+  const patch = { actionsUsed: [], ...(sheet?.tradition ? { magic: newRound(magicOf(row.state, arc), arc) } : {}) };
+  return { seen: row.state, state: { ...(prev.success ? prev.data : {}), ...patch } };
+}
+
+/** Início do turno gravado sozinho (sem checar dono: chamado pelo servidor do combate). */
 export async function startTurnState(characterId: string) {
   // Tenta de novo se o jogador gravou o estado no meio (ex.: marcou dano): o início do turno sempre precisa valer.
   for (let attempt = 0; attempt < 3; attempt++) {
-    const [row] = await db.select({ state: characters.state, choices: characters.choices, details: characters.details, xp: characters.xp }).from(characters).where(eq(characters.id, characterId)).limit(1);
-    if (!row) return;
-    const choices = choicesSchema.safeParse(row.choices);
-    const details = detailsSchema.safeParse(row.details);
-    const sheet = choices.success && details.success ? evaluateCharacter(await getCatalogIndex(), choices.data, details.data, row).sheet : null;
-    const arc = sheet?.attributes.ARC ?? 0;
-    if (await saveState(characterId, row.state, { actionsUsed: [], ...(sheet?.tradition ? { magic: newRound(magicOf(row.state, arc), arc) } : {}) })) return;
+    const start = await turnStartState(characterId);
+    if (!start) return;
+    if (await updateIfUnchanged(characters, byId(characterId), [[characters.state, start.seen]], { state: start.state })) return;
   }
 }

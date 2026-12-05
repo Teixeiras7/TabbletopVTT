@@ -4,10 +4,10 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { characters, gameTables, scenes, tokens } from "@/lib/db/schema";
 import { getCatalogIndex } from "@/lib/catalog/db";
-import { evaluateCharacter } from "@/lib/engine/character";
+import { evaluateCharacter, type CatalogIndex } from "@/lib/engine/character";
 import { nextTurn, rollInitiative, type CombatState, type Initiative } from "@/lib/engine/combat";
 import { sendChatRolls } from "./chat";
-import { startTurnState } from "./characters";
+import { startTurnState, turnStartState } from "./characters";
 import { choicesSchema, detailsSchema } from "./character-schemas";
 
 // Combate da cena: o Mestre inicia (todos no mapa rolam iniciativa), o dono do personagem da vez (ou o Mestre)
@@ -25,16 +25,17 @@ async function sceneInfo(sceneId: string) {
   return row ?? null;
 }
 
-/** Personagens no mapa da cena, com o bônus de Iniciativa calculado pela ficha. */
-async function onMap(sceneId: string) {
-  const [rows, idx] = await Promise.all([
-    db
-      .select({ id: characters.id, name: characters.name, ownerId: characters.ownerId, choices: characters.choices, details: characters.details, xp: characters.xp })
-      .from(tokens)
-      .innerJoin(characters, eq(tokens.characterId, characters.id))
-      .where(eq(tokens.sceneId, sceneId)),
-    getCatalogIndex(),
-  ]);
+/** Personagens no mapa da cena (uma query; a ficha só é calculada em `withInitiative`, para quem vai rolar). */
+function onMap(sceneId: string) {
+  return db
+    .select({ id: characters.id, name: characters.name, ownerId: characters.ownerId, choices: characters.choices, details: characters.details, xp: characters.xp })
+    .from(tokens)
+    .innerJoin(characters, eq(tokens.characterId, characters.id))
+    .where(eq(tokens.sceneId, sceneId));
+}
+
+/** Bônus de Iniciativa de cada um, calculado pela ficha. */
+function withInitiative(idx: CatalogIndex, rows: Awaited<ReturnType<typeof onMap>>) {
   return rows.map((r) => {
     const choices = choicesSchema.safeParse(r.choices);
     const details = detailsSchema.safeParse(r.details);
@@ -47,12 +48,6 @@ async function onMap(sceneId: string) {
 const initiativeCards = (list: Initiative[]) =>
   list.map((i) => ({ title: "Iniciativa", total: i.total, label: i.name, detail: `2d6 (${i.rolls.join(" + ")}) + ${i.bonus} = ${i.total}`, dice: i.rolls }));
 
-/** Ações do turno do personagem ficam livres de novo quando chega a vez dele. */
-async function freeActions(characterId: string | undefined) {
-  // Ações zeradas e rodada de magia (foco = ARC, fadiga − ARC) para quem começa o turno.
-  if (characterId) await startTurnState(characterId);
-}
-
 /**
  * Grava o combate só se ele ainda for o lido (`seen`: rodada, vez e ordem inteiros; null = sem combate). Dois
  * "Encerrar turno" juntos avançam um turno só; "Encerrar combate" no meio de um turno não é desfeito por ele.
@@ -61,39 +56,65 @@ async function save(sceneId: string, seen: CombatState | null, combat: CombatSta
   return updateIfUnchanged(scenes, { column: scenes.id, value: sceneId }, [[scenes.combat, seen]], { combat });
 }
 
+/**
+ * Passa a vez e libera o turno de quem começa (ações zeradas, rodada de magia) num comando SQL só: o Postgres faz
+ * as duas gravações juntas ou nenhuma (sem transação: o driver roda sem pipelining, src/lib/db/index.ts). A cena só
+ * grava se o combate ainda for o lido (guarda da 2B), e a ficha só é zerada se a cena gravou. Assim o aviso da vez
+ * (Realtime da cena) nunca chega antes das ações zeradas. Se o jogador gravou a ficha no mesmo instante, a vez vale
+ * e o zeramento é refeito logo em seguida (startTurnState tenta 3 vezes).
+ */
+async function saveTurn(sceneId: string, seen: CombatState | null, next: CombatState) {
+  const characterId = next.order[next.turn]?.characterId;
+  const start = characterId ? await turnStartState(characterId) : null;
+  const json = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
+  const [row] = await db.execute<{ scene: number; sheet: number }>(sql`
+    with scene as (
+      update ${scenes} set ${sql.identifier(scenes.combat.name)} = ${json(next)}::jsonb
+      where ${scenes.id} = ${sceneId} and ${scenes.combat} is not distinct from ${json(seen)}::jsonb
+      returning 1
+    ), sheet as (
+      update ${characters} set ${sql.identifier(characters.state.name)} = ${json(start?.state)}::jsonb
+      where ${start ? sql`${characters.id} = ${characterId} and ${characters.state} is not distinct from ${json(start.seen)}::jsonb` : sql`false`}
+        and exists (select 1 from scene)
+      returning 1
+    )
+    select (select count(*) from scene)::int as scene, (select count(*) from sheet)::int as sheet`);
+  if (!row?.scene) return false;
+  if (start && !row.sheet && characterId) await startTurnState(characterId);
+  return true;
+}
+
 const CHANGED = { ok: false as const, error: CHANGED_MEANWHILE };
 
 export async function startCombat(sceneId: string, userId: string): Promise<Result> {
   const scene = await sceneInfo(sceneId);
   if (!scene || scene.ownerId !== userId) return { ok: false, error: "Só o Mestre inicia o combate." };
   if (scene.combat) return { ok: false, error: "O combate já começou." };
-  const fighters = await onMap(sceneId);
-  if (fighters.length === 0) return { ok: false, error: "Coloque os personagens no mapa antes de iniciar." };
-  const order = rollInitiative(fighters);
+  const [rows, idx] = await Promise.all([onMap(sceneId), getCatalogIndex()]);
+  if (rows.length === 0) return { ok: false, error: "Coloque os personagens no mapa antes de iniciar." };
+  const order = rollInitiative(withInitiative(idx, rows));
   const state: CombatState = { round: 1, turn: 0, order };
-  if (!(await save(sceneId, null, state))) return { ok: false, error: "O combate já começou." }; // só um início vale
-  await freeActions(order[0]?.characterId);
+  if (!(await saveTurn(sceneId, null, state))) return { ok: false, error: "O combate já começou." }; // só um início vale
   await sendChatRolls(scene.tableId, userId, initiativeCards(order));
   return { ok: true };
 }
 
 /** Encerra o turno da vez e passa para o próximo (ao virar a rodada, entra quem chegou ao mapa no meio). */
 export async function endTurn(sceneId: string, userId: string): Promise<Result> {
-  const scene = await sceneInfo(sceneId);
+  // Cena e quem está no mapa em paralelo; a ficha só é calculada para quem entra no combate ao virar a rodada.
+  const [scene, present] = await Promise.all([sceneInfo(sceneId), onMap(sceneId)]);
   if (!scene?.combat) return { ok: false, error: "Não há combate." };
   const current = scene.combat.order[scene.combat.turn];
-  const fighters = await onMap(sceneId);
-  const owner = fighters.find((f) => f.characterId === current?.characterId)?.ownerId;
+  const owner = present.find((f) => f.id === current?.characterId)?.ownerId;
   if (scene.ownerId !== userId && owner !== userId) return { ok: false, error: "Só o dono do personagem da vez ou o Mestre encerra o turno." };
 
   const inOrder = new Set(scene.combat.order.map((i) => i.characterId));
-  const newcomers = fighters.filter((f) => !inOrder.has(f.characterId));
+  const newcomers = present.filter((f) => !inOrder.has(f.id));
   const lastOfRound = scene.combat.turn >= scene.combat.order.length - 1;
-  const joining = lastOfRound && newcomers.length ? rollInitiative(newcomers) : [];
-  const next = nextTurn(scene.combat, new Set(fighters.map((f) => f.characterId)), joining);
+  const joining = lastOfRound && newcomers.length ? rollInitiative(withInitiative(await getCatalogIndex(), newcomers)) : [];
+  const next = nextTurn(scene.combat, new Set(present.map((f) => f.id)), joining);
   if (next.order.length === 0) return (await save(sceneId, scene.combat, null)) ? { ok: true } : CHANGED;
-  if (!(await save(sceneId, scene.combat, next))) return CHANGED;
-  await freeActions(next.order[next.turn]?.characterId);
+  if (!(await saveTurn(sceneId, scene.combat, next))) return CHANGED;
   await sendChatRolls(scene.tableId, userId, initiativeCards(joining));
   return { ok: true };
 }

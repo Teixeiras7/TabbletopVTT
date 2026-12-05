@@ -176,18 +176,31 @@ describe("combate: início, turno e fim", () => {
     expect(errorOf(await magicNewRound(order[0]!, player))).toMatch(/início do turno/);
   });
 
-  it("endTurn: dois cliques avançam um turno só", async () => {
+  const spentActions = async (id: string) => ((await read(id)).state as { actionsUsed?: string[] }).actionsUsed;
+  const spend = (id: string) => db.update(characters).set({ state: { actionsUsed: ["quick"] } }).where(eq(characters.id, id));
+
+  it("endTurn: dois cliques avançam um turno só, e as ações de quem começa zeram junto", async () => {
+    const nextUp = (await combat())!.order[1]!.characterId;
+    await spend(nextUp);
     const r = await Promise.all([endTurn(sceneId, master), endTurn(sceneId, master)]);
     expect(oks(r)).toBe(1);
     expect(await combat()).toMatchObject({ round: 1, turn: 1 });
+    expect(await spentActions(nextUp)).toEqual([]);
   });
 
-  it("endCombat junto com endTurn: só um vale", async () => {
+  it("endCombat junto com endTurn: só um vale; sem a vez passar, ninguém tem as ações zeradas", async () => {
+    const nextUp = (await combat())!.order[0]!.characterId; // quem começaria a rodada 2
+    await spend(nextUp);
     const r = await Promise.all([endCombat(sceneId, master), endTurn(sceneId, master)]);
     expect(oks(r)).toBe(1);
     const after = await combat();
-    if (r[0]!.ok) expect(after).toBeNull();
-    else expect(after).toMatchObject({ round: 2, turn: 0 });
+    if (r[0]!.ok) {
+      expect(after).toBeNull();
+      expect(await spentActions(nextUp)).toEqual(["quick"]);
+    } else {
+      expect(after).toMatchObject({ round: 2, turn: 0 });
+      expect(await spentActions(nextUp)).toEqual([]);
+    }
     await endCombat(sceneId, master);
   });
 });
