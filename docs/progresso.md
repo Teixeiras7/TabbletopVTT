@@ -847,3 +847,15 @@ Tipos, lint e 49 testes de regra ok. **No Chrome**: Mestre iniciou o combate com
 - **Cadastro**: o campo virou "Apelido" (com explicação); não pode ter `@`; apelido já usado → "Esse apelido já está em uso". `ensureProfile` só ignora conflito de id (apelido repetido numa corrida dá erro, não conta sem perfil).
 - Verificado no banco novo (transação desfeita): grafias diferentes do mesmo apelido barradas, apelido parecido aceito, busca acha a conta, a conexão do app lê `auth.users`. Testes: `src/lib/auth/schemas.test.ts`.
 - Não verificado: login de verdade pela tela, porque o banco novo ainda não tem usuários (cópia pendente da migração).
+
+## Etapa 2C — tempo real (2026-12-04)
+
+- **Medição (deste PC):** banco novo (São Paulo) ~18 ms por query, antigo (Ohio) ~137 ms; o Postgres leva < 1 ms nos dois, o resto é rede. Região da Vercel fica para a Fase 6 (`gru1`), junto com a troca da Vercel para o banco novo.
+- **Filtros no servidor** (`table-canvas.tsx`, `use-chat.ts`): `cenas` por `id`, `tokens` INSERT/UPDATE por `cena_id`, `mensagens` INSERT por `mesa_id`. DELETE não tem filtro no Realtime: id fora da lista local é ignorado. Provado com um usuário membro de duas mesas: a assinatura filtrada só recebeu a mesa/cena certa; a de controle, sem filtro, recebeu as duas.
+- **Broadcast do cliente** (`characters:`, `infos:`) continua só "mudou", sem dados.
+- **Tokens:** guarda de ordem em `loadTokens`; o mapa nasce com `initialTokens` da página; `listTokens` virou uma query só, que confere que o usuário é membro (a conexão do servidor ignora o RLS).
+- **Auth:** `getClaims()` no proxy (sem ida ao Auth só depois de migrar as chaves JWT para assimétricas no painel — pendente); `getUser()` continua no `requireUser`.
+- **Banco:** `(select auth.uid())` em todas as policies do `public` (migration 0029); pool com `max: 3`, `idle_timeout: 20`, `connect_timeout: 10`.
+- **Ficha:** espera de 400 ms na espiral e nas ações (cliques seguidos viram uma gravação); o que está esperando grava na hora ao fechar/remontar a ficha, trocar de aba ou sair da página.
+- **Encerrar turno:** cena e quem está no mapa lidos em paralelo; a ficha só é calculada para quem entra no combate ao virar a rodada. A vez e o zeramento das ações de quem começa vão num comando SQL só (`saveTurn`): a guarda da 2B (combate igual ao lido) continua, e o zeramento só vale se ela passar. Vale também no início do combate. Testes de banco: 14 passando, com a checagem do zeramento junto da vez.
+- **`TEST_DB_REF` está no `.env.local` apontando para o banco novo: REMOVER antes de qualquer uso real do banco novo** (senão `npm run test:db` pode gravar e apagar dados de teste em produção).
