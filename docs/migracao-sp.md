@@ -117,7 +117,7 @@ O `perfis.id` **é** o id do usuário no Auth. `mesas.dono_id`, `membros.usuario
 
 Nos dois casos, **todos precisam fazer login de novo** depois da troca.
 
-O usuário de teste `admin123@gmail.com` (Etapa 2) vem junto no caminho A. No B, recrie pela Admin API (service role do projeto novo).
+A conta de teste (Etapa 2) vem junto no caminho A. No B, recrie pela Admin API (service role do projeto novo).
 
 ---
 

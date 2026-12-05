@@ -117,7 +117,7 @@ O usuário forneceu as credenciais de um projeto Supabase real já existente (re
 
 ### Usuário de teste
 
-`admin123@gmail.com` (criado via Admin API, já confirmado, perfil "Admin" em `profiles`). A senha foi retirada deste documento por ser um repositório no GitHub; ela tem 6 caracteres (o login aceita, mas o formulário de cadastro exige 8). Remover essa conta antes de qualquer uso real do projeto.
+A conta de teste (criada via Admin API, já confirmada, perfil "Admin" em `profiles`). A senha foi retirada deste documento por ser um repositório no GitHub; ela tem 6 caracteres (o login aceita, mas o formulário de cadastro exige 8). Remover essa conta antes de qualquer uso real do projeto.
 
 ### Testes
 
@@ -314,7 +314,7 @@ Lançar 7 agentes em paralelo para releitura exaustiva de imagens consumiu o lim
 
 - **Unitários**: `createTokenSchema`/`moveTokenSchema` (validação, incluindo limite de coordenadas) e as três Server Actions de token (`createTokenAction`/`moveTokenAction`/`deleteTokenAction`) com autorização mockada.
 - **Integração** (banco real): estendido `queries.int.test.ts` — cena criada automaticamente com a mesa, Jogador não consegue criar/mover/remover token (Mestre sim), RLS bloqueia quem não participa.
-- **Verificação com a app rodando**: mesa e token reais criados por SQL, página `/mesas/[id]` buscada com a sessão do `admin123@gmail.com` — 200, seção "Mapa" e Presence renderizam no HTML do servidor (o Canvas em si só aparece após hidratar no navegador, como esperado do `dynamic(..., { ssr: false })`); dados de teste removidos ao final.
+- **Verificação com a app rodando**: mesa e token reais criados por SQL, página `/mesas/[id]` buscada com a sessão da conta de teste — 200, seção "Mapa" e Presence renderizam no HTML do servidor (o Canvas em si só aparece após hidratar no navegador, como esperado do `dynamic(..., { ssr: false })`); dados de teste removidos ao final.
 - `tsc`, `eslint`, `vitest run` (72/72) e `next build` sem erros.
 
 ### Próximas etapas propostas
@@ -357,7 +357,7 @@ Redesenhada seguindo a especificação do usuário:
 
 - Unitários: `updateMesaAction` (validação, negação quando não é Mestre, sucesso) seguindo o padrão dos testes já existentes.
 - Integração (banco real): `updateTable` — Jogador não edita, Mestre edita; `listMyTables` conferido trazendo `inviteCode` e `ownerName` corretos.
-- Verificação com a app rodando: mesas de teste criadas por SQL, página buscada com a sessão do `admin123@gmail.com` — grade de 3 colunas, código, "2 participantes", "Mestre: Admin" e a engrenagem presentes no HTML (um falso alarme inicial: o React insere `<!-- -->` entre textos adjacentes na renderização do servidor, o que quebrou uma busca por substring exata no teste, mas o texto visível está correto); dados removidos ao final.
+- Verificação com a app rodando: mesas de teste criadas por SQL, página buscada com a sessão da conta de teste — grade de 3 colunas, código, "2 participantes", "Mestre: Admin" e a engrenagem presentes no HTML (um falso alarme inicial: o React insere `<!-- -->` entre textos adjacentes na renderização do servidor, o que quebrou uma busca por substring exata no teste, mas o texto visível está correto); dados removidos ao final.
 - `tsc`, `eslint`, `vitest run` (76/76), teste de integração e `next build` sem erros.
 
 ### Decisões
@@ -449,7 +449,7 @@ Ao testar de ponta a ponta, o Mestre real (dono confirmado da mesa) recebia `403
 
 - Unitários: `updateGridSizeAction`/`uploadSceneBackgroundAction` (validação de tamanho/tipo/tamanho de arquivo, delegação ao query layer, erro de storage). `useBackgroundImage` usa o padrão "ajustar estado durante a renderização" (em vez de `setState` dentro de `useEffect`) para satisfazer a regra `react-hooks/set-state-in-effect`.
 - Integração (banco real): `updateSceneGridSize`/`updateSceneBackground` — só o Mestre altera.
-- Verificação com a app rodando (dev server real, usuário `admin123@gmail.com` real): tema no login presente, upload real do Mestre bem-sucedido, imagem pública acessível sem sessão, Jogador de teste (criado e removido via Admin API) corretamente bloqueado pela policy corrigida, limpeza de dados de teste confirmada (storage e `scenes` voltaram ao estado anterior).
+- Verificação com a app rodando (dev server real, a conta de teste real): tema no login presente, upload real do Mestre bem-sucedido, imagem pública acessível sem sessão, Jogador de teste (criado e removido via Admin API) corretamente bloqueado pela policy corrigida, limpeza de dados de teste confirmada (storage e `scenes` voltaram ao estado anterior).
 - `tsc`, `eslint`, `vitest run` (83/83), `npm run test:integration` e `next build` sem erros.
 
 ### Próximas etapas propostas
