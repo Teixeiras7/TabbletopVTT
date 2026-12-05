@@ -8,7 +8,8 @@ import { createAuthedRealtimeClient } from "@/lib/supabase/client";
 import { CHARACTER_DRAG_TYPE, SHEETS_CHANGED_EVENT, SHEETS_CHANNEL, boardArea, relocate } from "@/lib/mesas/map";
 import type { CombatState } from "@/lib/engine/combat";
 import type { TokenView } from "@/lib/mesas/tokens";
-import { listTokensAction, placeTokenAction, removeTokenAction } from "./actions";
+import { initialSync, onNotice, onRefresh, onResponse, sheetsChanged } from "@/lib/mesas/scene-sync";
+import { placeTokenAction, removeTokenAction, sceneViewAction } from "./actions";
 import { CombatTracker } from "./combat-tracker";
 
 /** Carrega uma imagem para o Konva desenhar (sem a lib `use-image`: são poucas linhas). */
@@ -48,6 +49,7 @@ export function TableCanvas({
   isMaster,
   combat: initialCombat,
   initialTokens,
+  initialVersion,
 }: {
   sceneId: string;
   gridSize: number;
@@ -56,6 +58,7 @@ export function TableCanvas({
   isMaster: boolean;
   combat: CombatState | null;
   initialTokens: TokenView[];
+  initialVersion: number;
 }) {
   const [combat, setCombat] = useState(initialCombat);
   const [gridSize, setGridSize] = useState(initialGridSize);
@@ -71,17 +74,44 @@ export function TableCanvas({
   const area = boardArea(backgroundImage && { width: backgroundImage.width, height: backgroundImage.height }, gridSize);
   const cols = Math.round(area.width / gridSize);
   const rows = Math.round(area.height / gridSize);
-  // Cena e tokens chegam como eventos separados: com o grid novo e a lista ainda do grid antigo, cada token é
-  // mostrado onde o servidor o recoloca (mesma conta), então não pula nem pisca enquanto a lista nova não chega.
+  // Grid e tokens chegam juntos (sceneView, uma leitura só); a recolocação pela mesma conta do servidor fica como
+  // garantia para um token de grid antigo (ex.: movido na hora pelo próprio usuário) não pular nem piscar.
   const shownTokens = tokens.map((t) => ({ ...t, ...relocate(t, t.grid, gridSize, { cols, rows }) }));
 
-  // Guarda de ordem: buscas seguidas podem voltar fora de ordem; só a resposta da última vale.
-  const loadSeq = useRef(0);
-  const loadTokens = useCallback(async () => {
-    const seq = ++loadSeq.current;
-    const list = await listTokensAction(sceneId);
-    if (list && seq === loadSeq.current) setTokens(list);
-  }, [sceneId]);
+  // O Realtime da cena só traz o número da versão; o mapa busca o resto (sceneView, já conferido no servidor) e
+  // aplica. Uma busca por vez, resposta velha descartada (lib/mesas/scene-sync.ts).
+  const sync = useRef(initialSync(initialVersion));
+  const shownCombat = useRef(initialCombat);
+  const load = useCallback(
+    async function run() {
+      const view = await sceneViewAction(sceneId).catch(() => null);
+      const r = onResponse(sync.current, view?.version ?? null);
+      sync.current = r.state;
+      if (r.apply && view) {
+        setGridSize(view.gridSize);
+        setBackgroundUrl(view.background?.url ?? null);
+        setTokens(view.tokens);
+        setCombat(view.combat);
+        // A vez mudou: as ações do personagem da vez zeraram no servidor; as fichas abertas buscam de novo.
+        if (sheetsChanged(shownCombat.current, view.combat)) {
+          window.dispatchEvent(new Event(SHEETS_CHANGED_EVENT));
+          const others = new BroadcastChannel(SHEETS_CHANNEL); // e as janelas separadas da ficha
+          others.postMessage("changed");
+          others.close();
+        }
+        shownCombat.current = view.combat;
+      }
+      if (r.fetch) void run();
+    },
+    [sceneId],
+  );
+  const step = useCallback(
+    (next: ReturnType<typeof onRefresh>) => {
+      sync.current = next.state;
+      if (next.fetch) void load();
+    },
+    [load],
+  );
 
   useEffect(() => {
     const el = containerRef.current;
@@ -93,9 +123,8 @@ export function TableCanvas({
     return () => observer.disconnect();
   }, []);
 
-  // Cena (grid/fundo, mudados pelo Mestre) e tokens chegam pelo Realtime, filtrados no servidor (só esta cena).
-  // Token entrou ou mudou: busca a lista de novo (nome e imagem vêm do personagem). O Realtime não filtra DELETE e
-  // com RLS só traz o id: id que não está na lista local (outra mesa) é ignorado; o que está sai da lista.
+  // Aviso da cena pelo Realtime (filtrado no servidor: só esta cena, e o RLS só entrega a quem é da mesa): só o
+  // número da versão. Ao conectar ou reconectar, e ao voltar para a aba, busca mesmo sem aviso (um pode ter se perdido).
   useEffect(() => {
     let cleanup = () => {};
     let cancelled = false;
@@ -104,30 +133,23 @@ export function TableCanvas({
       const channel = supabase
         .channel(`scene:${sceneId}`)
         .on("postgres_changes", { event: "UPDATE", schema: "public", table: "cenas", filter: `id=eq.${sceneId}` }, (payload) => {
-          const row = payload.new as { tamanho_grid: number; fundo_url: string | null; combate: CombatState | null };
-          setGridSize(row.tamanho_grid);
-          setBackgroundUrl(row.fundo_url);
-          setCombat(row.combate);
-          // A vez mudou: as ações do personagem da vez zeraram no servidor; as fichas abertas buscam de novo.
-          window.dispatchEvent(new Event(SHEETS_CHANGED_EVENT));
-          const others = new BroadcastChannel(SHEETS_CHANNEL); // e as janelas separadas da ficha
-          others.postMessage("changed");
-          others.close();
+          step(onNotice(sync.current, (payload.new as { versao: number }).versao));
         })
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "tokens", filter: `cena_id=eq.${sceneId}` }, () => void loadTokens())
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "tokens", filter: `cena_id=eq.${sceneId}` }, () => void loadTokens())
-        .on("postgres_changes", { event: "DELETE", schema: "public", table: "tokens" }, (payload) => {
-          const id = (payload.old as { id?: string }).id;
-          setTokens((prev) => (prev.some((t) => t.id === id) ? prev.filter((t) => t.id !== id) : prev));
-        })
-        .subscribe();
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") step(onRefresh(sync.current));
+        });
       cleanup = () => void supabase.removeChannel(channel);
     });
+    const onVisible = () => {
+      if (document.visibilityState === "visible") step(onRefresh(sync.current));
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       cleanup();
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [sceneId, loadTokens]);
+  }, [sceneId, step]);
 
   const handleWheel = useCallback((e: Konva.KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
@@ -153,7 +175,8 @@ export function TableCanvas({
 
   async function place(characterId: string, cell: { x: number; y: number }) {
     setTokens((prev) => prev.map((t) => (t.characterId === characterId ? { ...t, ...cell, grid: gridSize } : t))); // move na hora
-    if (await placeTokenAction(sceneId, characterId, cell.x, cell.y)) void loadTokens();
+    // Deu certo: o aviso da cena traz a posição. Recusado: busca para desfazer o movimento local.
+    if (!(await placeTokenAction(sceneId, characterId, cell.x, cell.y))) step(onRefresh(sync.current));
   }
 
   // Personagem arrastado da lista de Fichas e solto no mapa: entra na casa onde foi solto.

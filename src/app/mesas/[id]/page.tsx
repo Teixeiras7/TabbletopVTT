@@ -45,6 +45,7 @@ export default async function MesaPage({ params }: { params: Promise<{ id: strin
             isMaster={role === "master"}
             combat={scene.view?.combat ?? null}
             initialTokens={scene.view?.tokens ?? []}
+            initialVersion={scene.view?.version ?? 0}
           />
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">

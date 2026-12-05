@@ -2,7 +2,7 @@
 
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { listTokens, placeToken, removeToken, sceneView } from "@/lib/mesas/tokens";
+import { placeToken, removeToken, sceneView } from "@/lib/mesas/tokens";
 import { endCombat, endTurn, startCombat } from "@/lib/mesas/combat";
 import { requireUser } from "@/lib/auth/session";
 import { IMAGE_KINDS, imageSize } from "@/lib/mesas/images";
@@ -111,12 +111,6 @@ export async function sceneViewAction(sceneId: string) {
   const user = await requireUser();
   const parsed = mesaIdSchema.safeParse(sceneId);
   return parsed.success ? sceneView(parsed.data, user.id) : null;
-}
-
-export async function listTokensAction(sceneId: string) {
-  const user = await requireUser();
-  const parsed = mesaIdSchema.safeParse(sceneId);
-  return parsed.success ? listTokens(parsed.data, user.id) : null;
 }
 
 /** Coloca/move o personagem numa casa do mapa (dono ou Mestre). */

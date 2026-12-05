@@ -12,20 +12,6 @@ import { sceneBoard } from "./queries";
 /** `grid`: tamanho do quadrado da cena quando a posição foi lida (a tela recoloca se o grid já mudou). */
 export type TokenView = { id: string; characterId: string; ownerId: string; name: string; imageUrl: string | null; x: number; y: number; grid: number };
 
-/**
- * Tokens da cena, com nome e imagem do personagem. Uma query só, que também confere se o usuário é membro da mesa
- * da cena (a conexão do servidor ignora o RLS): quem não participa recebe lista vazia.
- */
-export async function listTokens(sceneId: string, userId: string): Promise<TokenView[]> {
-  return db
-    .select({ id: tokens.id, characterId: tokens.characterId, ownerId: characters.ownerId, name: characters.name, imageUrl: characters.imageUrl, x: tokens.x, y: tokens.y, grid: scenes.gridSize })
-    .from(tokens)
-    .innerJoin(characters, eq(tokens.characterId, characters.id))
-    .innerJoin(scenes, eq(tokens.sceneId, scenes.id))
-    .innerJoin(gameTableMembers, and(eq(gameTableMembers.tableId, scenes.tableId), eq(gameTableMembers.userId, userId)))
-    .where(eq(tokens.sceneId, sceneId));
-}
-
 /** O mapa como cada um o vê: grid, fundo, tokens, combate e a versão da cena (o aviso do Realtime). */
 export type SceneView = {
   version: number;
