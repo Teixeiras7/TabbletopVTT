@@ -335,6 +335,8 @@ export const scenes = pgTable(
     backgroundHeight: integer("fundo_altura"),
     /** Combate em andamento (rodada, vez e ordem de iniciativa); null = sem combate. */
     combat: jsonb("combate").$type<CombatState>(),
+    /** Sobe a cada mudança no mapa (tokens, grid, fundo, combate), por trigger no banco: é o aviso do Realtime. */
+    version: integer("versao").notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [
@@ -344,6 +346,19 @@ export const scenes = pgTable(
     // Só leitura: o servidor grava pela conexão privilegiada (a policy de UPDATE do Mestre saiu na 0031).
     pgPolicy("cenas_ler_membro", { for: "select", to: "authenticated", using: isMember(t.tableId) }),
   ],
+).enableRLS();
+
+/**
+ * Combate em andamento da cena (rodada, vez e ordem de iniciativa). Só o servidor lê e grava: sem policy e sem
+ * GRANT, fora do Realtime (a ordem pode ter criaturas ocultas). Gravar aqui sobe `cenas.versao` (trigger).
+ */
+export const combats = pgTable(
+  "combates",
+  {
+    sceneId: uuid("cena_id").primaryKey().references(() => scenes.id, { onDelete: "cascade" }),
+    state: jsonb("estado").$type<CombatState>().notNull(),
+  },
+  (t) => [maxBytes("combates_estado_tamanho", t.state, 65536)],
 ).enableRLS();
 
 /**

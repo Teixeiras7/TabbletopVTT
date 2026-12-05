@@ -239,6 +239,13 @@
       "when": 1796439279517,
       "tag": "0033_so_select",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796491979985,
+      "tag": "0034_cena_versao_combates",
+      "breakpoints": true
     }
   ]
 }
