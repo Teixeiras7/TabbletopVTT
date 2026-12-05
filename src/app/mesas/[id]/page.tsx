@@ -5,6 +5,7 @@ import { listChatForMember } from "@/lib/mesas/chat";
 import { listCharacters } from "@/lib/mesas/characters";
 import { listInfosForMember } from "@/lib/mesas/infos";
 import { getSceneForMember, getTableForMember } from "@/lib/mesas/queries";
+import { listTokens } from "@/lib/mesas/tokens";
 import { mesaIdSchema } from "@/lib/mesas/schemas";
 import { getOrigin } from "@/lib/site-url";
 import { TableCanvas } from "./table-canvas-loader";
@@ -20,7 +21,8 @@ export default async function MesaPage({ params }: { params: Promise<{ id: strin
   const { table, role, members } = lobby;
 
   const [scene, profile, origin, chatMessages, infoList, characterList] = await Promise.all([
-    getSceneForMember(id, user.id),
+    // Cena e, logo em seguida, os tokens dela (o mapa já nasce com eles; listTokens confere que é membro).
+    getSceneForMember(id, user.id).then(async (s) => (s ? { ...s, tokens: await listTokens(s.scene.id, user.id) } : null)),
     getProfile(user.id),
     getOrigin(),
     listChatForMember(id, user.id),
@@ -42,6 +44,7 @@ export default async function MesaPage({ params }: { params: Promise<{ id: strin
             currentUserId={user.id}
             isMaster={role === "master"}
             combat={scene.scene.combat}
+            initialTokens={scene.tokens}
           />
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">

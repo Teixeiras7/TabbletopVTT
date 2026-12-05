@@ -49,15 +49,9 @@ export function useChat({
         .channel(`chat:${tableId}`)
         .on(
           "postgres_changes",
-          {
-            event: "INSERT",
-            schema: "public",
-            table: "mensagens",
-          },
+          { event: "INSERT", schema: "public", table: "mensagens", filter: `mesa_id=eq.${tableId}` },
           (payload) => {
             const row = payload.new as ChatRow;
-            // Filtrado aqui, não no Realtime: o filtro do servidor parou de casar depois da renomeação das colunas.
-            if (row.mesa_id !== tableId) return;
             setMessages((prev) =>
               addMessage(prev, {
                 id: row.id,

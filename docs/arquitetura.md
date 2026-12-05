@@ -128,6 +128,22 @@ Postgres, via Drizzle, no backend. Estado de personagens, instâncias, combate, 
 - `postgres_changes`: cena (tamanho do quadrado e fundo) e chat — dados que **todos os participantes podem ver**, 1:1 com a linha.
 - Broadcast como **aviso sem dados** (`infos:<mesa>`, evento `changed`): aba Infos. Existe porque parte das infos é **oculta para jogadores**; com `postgres_changes`, o conteúdo de cada linha iria para quem estivesse assinando, e um `UPDATE` que oculta uma info que o jogador já viu nem chegaria a ele (a RLS esconde a linha nova). Aqui o canal só diz "mudou" e cada cliente busca a própria lista no servidor, já filtrada para o papel dele. Um cliente mal-intencionado que mande o aviso só provoca uma busca a mais.
 
+### 7.4 Como está hoje (Etapa 2C) — vale sobre o texto acima
+
+| Canal | Tipo | Filtro no servidor | O cliente faz |
+|---|---|---|---|
+| `scene:<cena>`, tabela `cenas` | postgres_changes UPDATE | `id=eq.<cena>` | aplica grid, fundo e combate; avisa as fichas abertas |
+| `scene:<cena>`, tabela `tokens` | INSERT/UPDATE | `cena_id=eq.<cena>` | busca a lista de tokens de novo (guarda de ordem: só a última resposta vale) |
+| `scene:<cena>`, tabela `tokens` | DELETE | nenhum (o Realtime não filtra DELETE; com RLS só traz o id) | id fora da lista local é ignorado; o que está sai da lista |
+| `chat:<mesa>`, tabela `mensagens` | INSERT / DELETE | `mesa_id=eq.<mesa>` / nenhum | acrescenta / tira da lista local (id desconhecido não casa) |
+| `characters:<mesa>`, `infos:<mesa>` | broadcast do cliente | — | só o aviso "mudou", **sem dados**; cada cliente busca o que pode ver |
+| `presence:mesa:<mesa>` | presence | — | quem está online |
+
+- Dados só chegam por `postgres_changes` (passam pelo RLS) ou pelo servidor. Broadcast vindo do cliente é forjável: nunca leva dados.
+- `REPLICA IDENTITY FULL` em `cenas`, `tokens` e `mensagens`; `authenticated` tem só SELECT nas tabelas com policy de leitura (migration 0027); as policies usam `(select auth.uid())` (0029), avaliado uma vez por consulta.
+- O mapa nasce com os tokens vindos da página (`listTokens`, uma query que confere que o usuário é membro).
+- Encerrar turno: a vez e o zeramento das ações de quem começa vão num comando SQL só (`saveTurn`, `src/lib/mesas/combat.ts`), então o aviso da cena nunca chega antes das ações zeradas.
+
 ## 8. Gerenciamento de estado no frontend
 
 **Decisão**: TanStack Query (React Query) para estado de servidor (dados vindos do Postgres/API) + estado local do React (`useState`/`useReducer`/Context) para estado de UI puramente efêmero (painel aberto, zoom do Canvas, seleção local).

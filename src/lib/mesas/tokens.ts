@@ -16,20 +16,17 @@ async function sceneTable(sceneId: string) {
   return scene?.tableId ?? null;
 }
 
-/** Tokens da cena, com nome e imagem do personagem. Null se o usuário não participa da mesa. */
-export async function listTokens(sceneId: string, userId: string): Promise<TokenView[] | null> {
-  const tableId = await sceneTable(sceneId);
-  if (!tableId) return null;
-  const [member] = await db
-    .select({ userId: gameTableMembers.userId })
-    .from(gameTableMembers)
-    .where(and(eq(gameTableMembers.tableId, tableId), eq(gameTableMembers.userId, userId)))
-    .limit(1);
-  if (!member) return null;
+/**
+ * Tokens da cena, com nome e imagem do personagem. Uma query só, que também confere se o usuário é membro da mesa
+ * da cena (a conexão do servidor ignora o RLS): quem não participa recebe lista vazia.
+ */
+export async function listTokens(sceneId: string, userId: string): Promise<TokenView[]> {
   return db
     .select({ id: tokens.id, characterId: tokens.characterId, ownerId: characters.ownerId, name: characters.name, imageUrl: characters.imageUrl, x: tokens.x, y: tokens.y })
     .from(tokens)
     .innerJoin(characters, eq(tokens.characterId, characters.id))
+    .innerJoin(scenes, eq(tokens.sceneId, scenes.id))
+    .innerJoin(gameTableMembers, and(eq(gameTableMembers.tableId, scenes.tableId), eq(gameTableMembers.userId, userId)))
     .where(eq(tokens.sceneId, sceneId));
 }
 

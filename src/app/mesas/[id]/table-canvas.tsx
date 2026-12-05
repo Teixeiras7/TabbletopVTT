@@ -60,6 +60,7 @@ export function TableCanvas({
   currentUserId,
   isMaster,
   combat: initialCombat,
+  initialTokens,
 }: {
   sceneId: string;
   gridSize: number;
@@ -67,11 +68,12 @@ export function TableCanvas({
   currentUserId: string;
   isMaster: boolean;
   combat: CombatState | null;
+  initialTokens: TokenView[];
 }) {
   const [combat, setCombat] = useState(initialCombat);
   const [gridSize, setGridSize] = useState(initialGridSize);
   const [backgroundUrl, setBackgroundUrl] = useState(initialBackgroundUrl);
-  const [tokens, setTokens] = useState<TokenView[]>([]);
+  const [tokens, setTokens] = useState(initialTokens);
   const backgroundImage = useImage(backgroundUrl);
   const [scale, setScale] = useState(1);
   const [pos, setPos] = useState({ x: 0, y: 0 });
@@ -82,7 +84,13 @@ export function TableCanvas({
   const cols = Math.round(area.width / gridSize);
   const rows = Math.round(area.height / gridSize);
 
-  const loadTokens = useCallback(() => listTokensAction(sceneId).then((list) => list && setTokens(list)), [sceneId]);
+  // Guarda de ordem: buscas seguidas podem voltar fora de ordem; só a resposta da última vale.
+  const loadSeq = useRef(0);
+  const loadTokens = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const list = await listTokensAction(sceneId);
+    if (list && seq === loadSeq.current) setTokens(list);
+  }, [sceneId]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -94,20 +102,18 @@ export function TableCanvas({
     return () => observer.disconnect();
   }, []);
 
-  // Cena (grid/fundo, mudados pelo Mestre) e tokens chegam pelo Realtime; filtrados aqui, não no servidor
-  // (o filtro do servidor parou de casar depois da renomeação das colunas). Um token mudou: busca a lista de novo
-  // (nome e imagem vêm do personagem; o DELETE com RLS só traz o id).
+  // Cena (grid/fundo, mudados pelo Mestre) e tokens chegam pelo Realtime, filtrados no servidor (só esta cena).
+  // Token entrou ou mudou: busca a lista de novo (nome e imagem vêm do personagem). O Realtime não filtra DELETE e
+  // com RLS só traz o id: id que não está na lista local (outra mesa) é ignorado; o que está sai da lista.
   useEffect(() => {
-    void loadTokens();
     let cleanup = () => {};
     let cancelled = false;
     void createAuthedRealtimeClient().then((supabase) => {
       if (cancelled) return;
       const channel = supabase
         .channel(`scene:${sceneId}`)
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "cenas" }, (payload) => {
-          const row = payload.new as { id: string; tamanho_grid: number; fundo_url: string | null; combate: CombatState | null };
-          if (row.id !== sceneId) return;
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "cenas", filter: `id=eq.${sceneId}` }, (payload) => {
+          const row = payload.new as { tamanho_grid: number; fundo_url: string | null; combate: CombatState | null };
           setGridSize(row.tamanho_grid);
           setBackgroundUrl(row.fundo_url);
           setCombat(row.combate);
@@ -117,9 +123,11 @@ export function TableCanvas({
           others.postMessage("changed");
           others.close();
         })
-        .on("postgres_changes", { event: "*", schema: "public", table: "tokens" }, (payload) => {
-          const row = (payload.eventType === "DELETE" ? payload.old : payload.new) as { cena_id?: string };
-          if (!row.cena_id || row.cena_id === sceneId) void loadTokens();
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "tokens", filter: `cena_id=eq.${sceneId}` }, () => void loadTokens())
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "tokens", filter: `cena_id=eq.${sceneId}` }, () => void loadTokens())
+        .on("postgres_changes", { event: "DELETE", schema: "public", table: "tokens" }, (payload) => {
+          const id = (payload.old as { id?: string }).id;
+          setTokens((prev) => (prev.some((t) => t.id === id) ? prev.filter((t) => t.id !== id) : prev));
         })
         .subscribe();
       cleanup = () => void supabase.removeChannel(channel);
