@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { IMAGE_HINT, prepareImage } from "@/lib/mesas/prepare-image";
+import { SCENE_CHANGED_EVENT } from "@/lib/mesas/map";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -91,6 +92,7 @@ export function ConfigPanel({
     if (size === undefined) return;
     setSavingGrid(true);
     await updateGridSizeAction(scene.id, size);
+    window.dispatchEvent(new Event(SCENE_CHANGED_EVENT)); // o mapa busca na hora, sem depender do aviso
     setSavingGrid(false);
   }
 
@@ -110,6 +112,7 @@ export function ConfigPanel({
     const formData = new FormData();
     formData.set("file", prepared.file);
     const result = await uploadSceneBackgroundAction(scene.id, formData);
+    window.dispatchEvent(new Event(SCENE_CHANGED_EVENT));
     setUploading(false);
     if (result.ok) setHasBackground(true);
     else setUploadError(result.message ?? "Não foi possível enviar a imagem.");
@@ -120,6 +123,7 @@ export function ConfigPanel({
     setUploading(true);
     setUploadError(null);
     const result = await removeSceneBackgroundAction(scene.id);
+    window.dispatchEvent(new Event(SCENE_CHANGED_EVENT));
     setUploading(false);
     if (result.ok) setHasBackground(false);
     else setUploadError("Não foi possível remover a imagem.");

@@ -5,10 +5,10 @@ import { Circle, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text } fr
 import type Konva from "konva";
 import { confirm } from "@/components/confirm";
 import { createAuthedRealtimeClient } from "@/lib/supabase/client";
-import { CHARACTER_DRAG_TYPE, SHEETS_CHANGED_EVENT, SHEETS_CHANNEL, boardArea, relocate } from "@/lib/mesas/map";
+import { CHARACTER_DRAG_TYPE, SCENE_CHANGED_EVENT, SHEETS_CHANGED_EVENT, SHEETS_CHANNEL, boardArea, relocate } from "@/lib/mesas/map";
 import type { CombatState } from "@/lib/engine/combat";
 import type { TokenView } from "@/lib/mesas/tokens";
-import { initialSync, onNotice, onRefresh, onResponse, sheetsChanged } from "@/lib/mesas/scene-sync";
+import { initialSync, onNotice, onOwnWrite, onRefresh, onResponse, sheetsChanged } from "@/lib/mesas/scene-sync";
 import { placeTokenAction, removeTokenAction, sceneViewAction } from "./actions";
 import { CombatTracker } from "./combat-tracker";
 
@@ -112,6 +112,8 @@ export function TableCanvas({
     },
     [load],
   );
+  /** Depois de uma ação própria (deu certo ou não): busca na hora, sem depender do aviso. */
+  const ownWrite = useCallback(() => step(onOwnWrite(sync.current)), [step]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -131,7 +133,9 @@ export function TableCanvas({
     void createAuthedRealtimeClient().then((supabase) => {
       if (cancelled) return;
       const channel = supabase
-        .channel(`scene:${sceneId}`)
+        // wait: o SUBSCRIBED só chega com as mudanças do banco já ativas (sem isso, o servidor pode responder antes e
+        // uma mudança feita logo depois se perde; a busca do SUBSCRIBED não a pegaria).
+        .channel(`scene:${sceneId}`, { config: { postgres_changes_options: { wait: true } } })
         .on("postgres_changes", { event: "UPDATE", schema: "public", table: "cenas", filter: `id=eq.${sceneId}` }, (payload) => {
           step(onNotice(sync.current, (payload.new as { versao: number }).versao));
         })
@@ -144,12 +148,14 @@ export function TableCanvas({
       if (document.visibilityState === "visible") step(onRefresh(sync.current));
     };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(SCENE_CHANGED_EVENT, ownWrite);
     return () => {
       cancelled = true;
       cleanup();
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(SCENE_CHANGED_EVENT, ownWrite);
     };
-  }, [sceneId, step]);
+  }, [sceneId, step, ownWrite]);
 
   const handleWheel = useCallback((e: Konva.KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
@@ -175,8 +181,9 @@ export function TableCanvas({
 
   async function place(characterId: string, cell: { x: number; y: number }) {
     setTokens((prev) => prev.map((t) => (t.characterId === characterId ? { ...t, ...cell, grid: gridSize } : t))); // move na hora
-    // Deu certo: o aviso da cena traz a posição. Recusado: busca para desfazer o movimento local.
-    if (!(await placeTokenAction(sceneId, characterId, cell.x, cell.y))) step(onRefresh(sync.current));
+    // Busca em seguida: aceito, mostra o token (um token novo não tem como aparecer antes); recusado, desfaz o local.
+    await placeTokenAction(sceneId, characterId, cell.x, cell.y);
+    ownWrite();
   }
 
   // Personagem arrastado da lista de Fichas e solto no mapa: entra na casa onde foi solto.
@@ -240,6 +247,7 @@ export function TableCanvas({
                 if (!(await confirm(`Tirar ${t.name} do mapa?`, { confirmLabel: "Tirar" }))) return;
                 setTokens((prev) => prev.filter((x) => x.characterId !== t.characterId));
                 await removeTokenAction(sceneId, t.characterId);
+                ownWrite();
               }}
             />
           ))}

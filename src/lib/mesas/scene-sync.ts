@@ -19,6 +19,13 @@ export function onNotice(s: SyncState, version: number): Step {
 /** Reconectou ou a aba voltou a ficar visível: busca mesmo sem aviso (um aviso pode ter se perdido). */
 export const onRefresh = (s: SyncState): Step => request(s);
 
+/**
+ * O próprio usuário mudou o mapa (colocou, moveu, tirou token, trocou grid ou fundo; deu certo ou não): busca já, sem
+ * depender do aviso. O aviso pode se perder (ex.: logo depois de entrar na mesa) e um token novo não tem como aparecer
+ * na hora sem a busca; se o aviso chegar depois, a versão já foi aplicada e ele é ignorado.
+ */
+export const onOwnWrite = (s: SyncState): Step => request(s);
+
 /** Chegou a resposta (versão lida junto com os dados; null = falhou). Diz se aplica e se busca de novo. */
 export function onResponse(s: SyncState, version: number | null): Step & { apply: boolean } {
   const apply = version !== null && version >= s.applied;

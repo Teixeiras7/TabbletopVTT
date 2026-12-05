@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialSync, onNotice, onRefresh, onResponse, sheetsChanged } from "./scene-sync";
+import { initialSync, onNotice, onOwnWrite, onRefresh, onResponse, sheetsChanged } from "./scene-sync";
 
 describe("sincronia do mapa (aviso → busca → aplica)", () => {
   it("aviso com versão maior busca; igual ou menor ignora", () => {
@@ -46,6 +46,31 @@ describe("sincronia do mapa (aviso → busca → aplica)", () => {
     expect(r.apply).toBe(false);
     expect(r.fetch).toBe(false);
     expect(onNotice(r.state, 3).fetch).toBe(true);
+  });
+});
+
+describe("ação própria no mapa (colocar, mover, tirar, grid, fundo)", () => {
+  it("aviso perdido logo depois de entrar: a própria ação busca e mostra a mudança", () => {
+    let s = onRefresh(initialSync(5)).state; // conectou: busca
+    s = onResponse(s, 5).state; // a foto é de antes de colocar
+    // o jogador coloca o token (versão 6 no banco) e o aviso se perde
+    const own = onOwnWrite(s);
+    expect(own.fetch).toBe(true);
+    const r = onResponse(own.state, 6);
+    expect(r.apply).toBe(true);
+    expect(r.fetch).toBe(false);
+  });
+
+  it("ação própria no meio de uma busca: busca de novo quando ela volta (a busca em andamento pode ser de antes)", () => {
+    const loading = onRefresh(initialSync(5)).state;
+    const own = onOwnWrite(loading);
+    expect(own.fetch).toBe(false);
+    expect(onResponse(own.state, 5).fetch).toBe(true);
+  });
+
+  it("o aviso da própria ação, chegando depois da busca, não busca de novo", () => {
+    const s = onResponse(onOwnWrite(initialSync(5)).state, 6).state;
+    expect(onNotice(s, 6).fetch).toBe(false);
   });
 });
 
