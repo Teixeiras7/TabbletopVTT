@@ -46,7 +46,8 @@ export type CharacterSummary = {
 };
 
 /** `state`: o estado gravado (marcas e ações), devolvido para o cliente seguir dele (fila de gravações). */
-export type CharacterResult = { ok: true; id: string; state?: { marks?: number[]; actionsUsed?: TurnSpend[] } } | { ok: false; errors: string[] };
+/** `savedAt` (ms, relógio do servidor): fim da gravação da espiral/ações; a ficha compara com o `readAt` das buscas. */
+export type CharacterResult = { ok: true; id: string; state?: { marks?: number[]; actionsUsed?: TurnSpend[] }; savedAt?: number } | { ok: false; errors: string[] };
 
 const CHANGED: CharacterResult = { ok: false, errors: [CHANGED_MEANWHILE] };
 const byId = (characterId: string) => ({ column: characters.id, value: characterId });
@@ -186,6 +187,8 @@ export type CharacterView = {
   /** Dano marcado em cada ramo da espiral vital (6 números). */
   marks: number[];
   actionsUsed: TurnSpend[];
+  /** Início desta leitura (ms, relógio do servidor): busca começada antes do fim de uma gravação pode estar velha. */
+  readAt: number;
   /** Foco/fadiga atuais (só para quem conjura). */
   magic: (MagicState & { tradition: Tradition; arc: number }) | null;
   /** Ações do livro com o custo que valem para este personagem (habilidades que dão ação extra específica). */
@@ -213,6 +216,7 @@ export type EquipmentRow = {
 
 /** Ficha montada na hora (nada calculado é gravado). Null se não existe, não participa da mesa, ou não é o dono nem o Mestre. */
 export async function getCharacter(characterId: string, userId: string): Promise<CharacterView | null> {
+  const readAt = Date.now(); // antes de ler o banco
   const a = await loadAccess(characterId, userId);
   if (!a || !canManage(a)) return null;
 
@@ -236,6 +240,7 @@ export async function getCharacter(characterId: string, userId: string): Promise
     sheet,
     marks,
     actionsUsed: validActionsUsed(used, rows) ? used : [],
+    readAt,
     magic: sheet?.tradition ? { ...magicOf(a.state, sheet.attributes.ARC ?? 0), tradition: sheet.tradition, arc: sheet.attributes.ARC ?? 0 } : null,
     actions: rows,
     notes: a.notes,
@@ -320,13 +325,14 @@ export async function updateCharacterState(characterId: string, userId: string, 
     magic: previous.success ? previous.data.magic : undefined, // só o servidor muda foco/fadiga
   };
   if (!(await updateIfUnchanged(characters, byId(characterId), [[characters.state, a.state]], { state: merged }))) return CHANGED;
+  const savedAt = Date.now(); // depois de gravar
   // Marcar dano na espiral é edição manual; gastar ação pelos botões do combate não vai para o chat.
   const total = (m: number[] | undefined) => (m ?? []).reduce((n, x) => n + x, 0);
   const before = total(previous.success ? previous.data.marks : undefined);
   if (next.data.marks && isPlayerEdit(a) && total(merged.marks) !== before) {
     await logManualChange(a.tableId, userId, { characterId, characterName: a.name, field: "marcas", label: "marcas de dano", from: String(before), to: String(total(merged.marks)) });
   }
-  return { ok: true, id: characterId, state: { marks: merged.marks, actionsUsed: merged.actionsUsed } };
+  return { ok: true, id: characterId, state: { marks: merged.marks, actionsUsed: merged.actionsUsed }, savedAt };
 }
 
 // ---------- notas (lista dentro do próprio personagem) ----------
