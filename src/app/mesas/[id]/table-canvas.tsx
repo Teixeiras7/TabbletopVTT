@@ -5,7 +5,7 @@ import { Circle, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text } fr
 import type Konva from "konva";
 import { confirm } from "@/components/confirm";
 import { createAuthedRealtimeClient } from "@/lib/supabase/client";
-import { CHARACTER_DRAG_TYPE, MAP_SIZE, SHEETS_CHANGED_EVENT, SHEETS_CHANNEL } from "@/lib/mesas/map";
+import { CHARACTER_DRAG_TYPE, SHEETS_CHANGED_EVENT, SHEETS_CHANNEL, boardArea, relocate } from "@/lib/mesas/map";
 import type { CombatState } from "@/lib/engine/combat";
 import type { TokenView } from "@/lib/mesas/tokens";
 import { listTokensAction, placeTokenAction, removeTokenAction } from "./actions";
@@ -31,19 +31,6 @@ function useImage(url: string | null) {
     };
   }, [url]);
   return image;
-}
-
-/**
- * Tamanho do mapa: sem imagem, um quadrado de MAP_SIZE; com imagem, a proporção dela (o lado maior = MAP_SIZE),
- * cortado em casas inteiras para o grid fechar na borda. A imagem nunca é esticada.
- */
-function mapArea(image: HTMLImageElement | null, cell: number) {
-  if (!image) return { width: MAP_SIZE, height: MAP_SIZE, imageWidth: 0, imageHeight: 0 };
-  const scale = MAP_SIZE / Math.max(image.width, image.height);
-  const imageWidth = image.width * scale;
-  const imageHeight = image.height * scale;
-  const fit = (px: number) => Math.max(cell, Math.floor(px / cell) * cell);
-  return { width: fit(imageWidth), height: fit(imageHeight), imageWidth, imageHeight };
 }
 
 function gridLines(width: number, height: number, cell: number) {
@@ -80,9 +67,13 @@ export function TableCanvas({
   const [size, setSize] = useState({ width: 800, height: 600 });
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
-  const area = mapArea(backgroundImage, gridSize);
+  // Tabuleiro: a mesma conta do servidor (lib/mesas/map.ts), com o tamanho da imagem carregada.
+  const area = boardArea(backgroundImage && { width: backgroundImage.width, height: backgroundImage.height }, gridSize);
   const cols = Math.round(area.width / gridSize);
   const rows = Math.round(area.height / gridSize);
+  // Cena e tokens chegam como eventos separados: com o grid novo e a lista ainda do grid antigo, cada token é
+  // mostrado onde o servidor o recoloca (mesma conta), então não pula nem pisca enquanto a lista nova não chega.
+  const shownTokens = tokens.map((t) => ({ ...t, ...relocate(t, t.grid, gridSize, { cols, rows }) }));
 
   // Guarda de ordem: buscas seguidas podem voltar fora de ordem; só a resposta da última vale.
   const loadSeq = useRef(0);
@@ -161,7 +152,7 @@ export function TableCanvas({
   };
 
   async function place(characterId: string, cell: { x: number; y: number }) {
-    setTokens((prev) => prev.map((t) => (t.characterId === characterId ? { ...t, ...cell } : t))); // move na hora
+    setTokens((prev) => prev.map((t) => (t.characterId === characterId ? { ...t, ...cell, grid: gridSize } : t))); // move na hora
     if (await placeTokenAction(sceneId, characterId, cell.x, cell.y)) void loadTokens();
   }
 
@@ -211,7 +202,7 @@ export function TableCanvas({
           </Group>
         </Layer>
         <Layer>
-          {tokens.map((t) => (
+          {shownTokens.map((t) => (
             <TokenNode
               key={t.characterId}
               token={t}

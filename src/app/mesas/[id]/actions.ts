@@ -5,7 +5,7 @@ import { z } from "zod";
 import { listTokens, placeToken, removeToken } from "@/lib/mesas/tokens";
 import { endCombat, endTurn, startCombat } from "@/lib/mesas/combat";
 import { requireUser } from "@/lib/auth/session";
-import { IMAGE_KINDS } from "@/lib/mesas/images";
+import { IMAGE_KINDS, imageSize } from "@/lib/mesas/images";
 import { readImage, storagePath, uploadImage } from "@/lib/mesas/storage";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { clearAllChat, clearMyChat, sendChatMessage } from "@/lib/mesas/chat";
@@ -74,13 +74,21 @@ export async function uploadSceneBackgroundAction(
   if (!tableId) return { ok: false, message: "Só o Mestre troca o fundo." };
   const image = await readImage(formData.get("file"), "background");
   if (!image.ok) return { ok: false, message: image.message };
+  // Cabeçalho ilegível: recusa antes de enviar (o caminho é fixo; enviar sobrescreveria o fundo atual).
+  if (!imageSize(image.bytes)) return { ok: false, message: "Não foi possível ler o tamanho da imagem." };
 
   // Caminho fixo por mesa: cada envio sobrescreve o anterior, nunca acumula ("um ou nenhum" fundo por cena).
   const supabase = await createSupabaseServerClient();
   const url = await uploadImage(supabase, "background", storagePath.background(tableId), image);
   if (!url) return { ok: false, message: "Não foi possível enviar a imagem." };
 
-  const ok = await updateSceneBackground(parsedScene.data, user.id, url);
+  // O tamanho do tabuleiro sai do arquivo que ficou no Storage (baixado como o próprio Mestre, pela policy de
+  // leitura dele), nunca de largura/altura mandadas pelo navegador.
+  const { data: stored } = await supabase.storage.from(IMAGE_KINDS.background.bucket).download(storagePath.background(tableId));
+  const size = stored && imageSize(new Uint8Array(await stored.arrayBuffer()));
+  if (!size) return { ok: false, message: "Não foi possível ler o tamanho da imagem." };
+
+  const ok = await updateSceneBackground(parsedScene.data, user.id, { url, ...size });
   return ok ? { ok: true, url } : { ok: false, message: "Não foi possível salvar." };
 }
 

@@ -143,6 +143,7 @@ Postgres, via Drizzle, no backend. Estado de personagens, instâncias, combate, 
 - `REPLICA IDENTITY FULL` em `cenas`, `tokens` e `mensagens`; `authenticated` tem só SELECT nas tabelas com policy de leitura (migration 0027); as policies usam `(select auth.uid())` (0029), avaliado uma vez por consulta.
 - O mapa nasce com os tokens vindos da página (`listTokens`, uma query que confere que o usuário é membro).
 - Encerrar turno: a vez e o zeramento das ações de quem começa vão num comando SQL só (`saveTurn`, `src/lib/mesas/combat.ts`), então o aviso da cena nunca chega antes das ações zeradas.
+- Tabuleiro (Etapa 2F): casas válidas = `boardCells(imagem, grid)` em `src/lib/mesas/map.ts`, a mesma conta no navegador e no servidor. O tamanho da imagem é lido no servidor do arquivo baixado do Storage depois do envio (`imageSize`), nunca do navegador. Mudar o grid ou o fundo recoloca os tokens no mesmo comando SQL da cena; `placeToken` recusa casa fora. Como cena e tokens chegam em eventos separados, a tela mostra cada token já recolocado pelo grid atual (`TokenView.grid` = grid da leitura), então não pisca.
 
 ## 8. Gerenciamento de estado no frontend
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IMAGE_KINDS, fitWithin, sniffImageType, storagePath } from "./images";
+import { IMAGE_KINDS, fitWithin, imageSize, sniffImageType, storagePath } from "./images";
 
 const bytes = (...b: number[]) => new Uint8Array(b);
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
@@ -44,5 +44,27 @@ describe("caminhos no Storage (os mesmos que as policies exigem)", () => {
     expect(storagePath.characterFolder(mesa, outro)).toBe(`${mesa}/${outro}`);
     expect(storagePath.info(mesa, outro)).toBe(`${mesa}/${outro}`);
     expect(storagePath.background(mesa)).toBe(`${mesa}/background`);
+  });
+});
+
+describe("largura e altura lidas do arquivo (tamanho do tabuleiro, no servidor)", () => {
+  const hex = (s: string) => Uint8Array.from(s.split(" ").map((x) => parseInt(x, 16)));
+  const pad = (b: Uint8Array) => Uint8Array.from([...b, ...new Array(32).fill(0)]);
+  // Começo de arquivos gerados pelo canvas do Chrome (o mesmo que reduz as imagens antes do envio), 321 × 123.
+  const chromePng = "89 50 4e 47 0d 0a 1a 0a 00 00 00 0d 49 48 44 52 00 00 01 41 00 00 00 7b 08 06 00 00 00 ea 98 32 4e";
+  const chromeWebp = "52 49 46 46 7a 02 00 00 57 45 42 50 56 50 38 58 0a 00 00 00 20 00 00 00 40 01 00 7a 00 00 49 43 43 50 c8 01 00 00 00 00";
+  const chromeJpeg = "ff d8 ff e0 00 10 4a 46 49 46 00 01 01 00 00 01 00 01 00 00 ff c0 00 11 08 00 7b 01 41 03 01 22 00 02 11 01 03 11 01";
+  // WebP simples (outros navegadores), montados pela especificação.
+  const vp8 = "52 49 46 46 00 00 00 00 57 45 42 50 56 50 38 20 00 00 00 00 00 00 00 9d 01 2a 41 01 7b 00";
+  const vp8l = "52 49 46 46 00 00 00 00 57 45 42 50 56 50 38 4c 00 00 00 00 2f 40 81 1e 00 00 00 00 00 00";
+
+  it("PNG, JPEG e WebP (VP8X, VP8, VP8L)", () => {
+    for (const file of [chromePng, chromeWebp, chromeJpeg, vp8, vp8l]) expect(imageSize(pad(hex(file)))).toEqual({ width: 321, height: 123 });
+  });
+
+  it("cabeçalho que não é imagem ou está cortado: null", () => {
+    expect(imageSize(new TextEncoder().encode("<svg width='10'></svg>"))).toBeNull();
+    expect(imageSize(hex(chromePng).slice(0, 20))).toBeNull();
+    expect(imageSize(hex("ff d8 ff e0 00 10"))).toBeNull();
   });
 });

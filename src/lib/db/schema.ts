@@ -300,6 +300,9 @@ export const scenes = pgTable(
     name: text("nome").notNull().default("Mesa"),
     gridSize: integer("tamanho_grid").notNull().default(40),
     backgroundUrl: text("fundo_url"),
+    /** Tamanho da imagem de fundo em pixels, lido do arquivo no servidor (define o tabuleiro: casas válidas dos tokens). */
+    backgroundWidth: integer("fundo_largura"),
+    backgroundHeight: integer("fundo_altura"),
     /** Combate em andamento (rodada, vez e ordem de iniciativa); null = sem combate. */
     combat: jsonb("combate").$type<CombatState>(),
     createdAt: createdAt(),

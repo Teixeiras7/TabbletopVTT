@@ -50,7 +50,7 @@ Personagens, criaturas e gigantes-a-vapor têm em comum o que o jogo pede o temp
 | `mensagens` | chat: `mesa_id`, `autor_id`, `autor_nome`, `texto`. Só as **últimas 100 por mesa** ficam |
 | `personagens` | `escolhas` (ids do catálogo), `detalhes` (nome, idade…), `estado` (dano, ações gastas), `notas` (lista título + texto), `imagem_url`. Nada calculado é gravado |
 | `infos` | aba Infos: `tipo` (imagem/nota), `nome`, `descricao`, `imagem_url`, `criado_por`, `oculta` |
-| `cenas` | mapa da mesa: `tamanho_grid`, `fundo_url` |
+| `cenas` | mapa da mesa: `tamanho_grid`, `fundo_url`, `fundo_largura`/`fundo_altura` (pixels lidos do arquivo no servidor; definem as casas válidas dos tokens) |
 | `tokens` | marcador no grid: `cena_id`, `rotulo`, `cor`, `x`/`y` (casa) |
 | catálogo | `racas`, `arquetipos`, `carreiras`, `pericias`, `habilidades`, `magias`, `listas_de_magias`, `conexoes`, `acoes`, `progressao`, `equipamentos` (ver §4) |
 
