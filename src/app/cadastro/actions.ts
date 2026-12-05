@@ -5,7 +5,7 @@ import { signUpSchema } from "@/lib/auth/schemas";
 import { mapAuthError } from "@/lib/auth/errors";
 import { fieldErrorsOf } from "@/lib/forms";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { ensureProfile } from "@/lib/db/profiles";
+import { ensureProfile, isNicknameTaken } from "@/lib/db/profiles";
 import { getOrigin } from "@/lib/site-url";
 
 export type SignUpState = {
@@ -29,6 +29,10 @@ export async function signUpAction(
   }
 
   const { displayName, email, password } = parsed.data;
+  // O apelido serve para entrar, então é único (o índice perfis_apelido_unico garante também no banco).
+  if (await isNicknameTaken(displayName)) {
+    return { status: "error", fieldErrors: { displayName: "Esse apelido já está em uso. Escolha outro." } };
+  }
   const supabase = await createSupabaseServerClient();
   const origin = await getOrigin();
 

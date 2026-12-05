@@ -31,9 +31,9 @@ export function LoginForm({
         )}
 
         <Field>
-          <FieldLabel htmlFor="email">E-mail</FieldLabel>
-          <Input id="email" name="email" type="email" required autoComplete="email" />
-          <FieldError>{state.fieldErrors?.email}</FieldError>
+          <FieldLabel htmlFor="login">E-mail ou apelido</FieldLabel>
+          <Input id="login" name="login" type="text" required autoComplete="username" autoCapitalize="none" spellCheck={false} />
+          <FieldError>{state.fieldErrors?.login}</FieldError>
         </Field>
 
         <Field>

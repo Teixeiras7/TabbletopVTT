@@ -1,5 +1,5 @@
-import { boolean, index, integer, jsonb, numeric, pgEnum, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import { sql } from "drizzle-orm";
+import { boolean, index, integer, jsonb, numeric, pgEnum, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { sql, type SQL } from "drizzle-orm";
 import type { Archetype, Career, Equipment, Progression, Race, Skill, Action } from "../catalog/schemas";
 import type { CombatState } from "../engine/combat";
 
@@ -12,7 +12,15 @@ const isMember = (tableId: unknown) =>
   sql`exists (select 1 from membros m where m.mesa_id = ${tableId} and m.usuario_id = auth.uid())`;
 const isMaster = (tableId: unknown) => sql`exists (select 1 from mesas g where g.id = ${tableId} and g.dono_id = auth.uid())`;
 
-/** Dados do usuário (espelha `auth.users`). */
+/**
+ * Chave do apelido: sem espaços nas pontas, minúsculas e sem acento ("João" = "joao" = " JOAO "). Usada no índice
+ * único e na busca do login, então o que o banco considera repetido é exatamente o que o login encontra.
+ * translate() em vez da extensão unaccent: é imutável (vale em índice) e não exige extensão.
+ */
+export const nicknameKey = (value: SQL) =>
+  sql`lower(translate(btrim(${value}), 'ÁÀÂÃÄÅáàâãäåÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûüÇçÑñÝýÿ', 'AAAAAAaaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCcNnYyy'))`;
+
+/** Dados do usuário (espelha `auth.users`). `nome` é o apelido: único (ver nicknameKey) e usado para entrar. */
 export const profiles = pgTable(
   "perfis",
   {
@@ -21,6 +29,7 @@ export const profiles = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    uniqueIndex("perfis_apelido_unico").on(nicknameKey(sql`${t.displayName}`)),
     pgPolicy("perfis_ler_proprio", { for: "select", to: "authenticated", using: sql`auth.uid() = ${t.id}` }),
     pgPolicy("perfis_editar_proprio", { for: "update", to: "authenticated", using: sql`auth.uid() = ${t.id}` }),
   ],

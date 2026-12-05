@@ -1,7 +1,7 @@
 import type { AuthError } from "@supabase/supabase-js";
 
 const messagesByCode: Record<string, string> = {
-  invalid_credentials: "E-mail ou senha incorretos.",
+  invalid_credentials: "E-mail/apelido ou senha incorretos.",
   email_not_confirmed: "Confirme seu e-mail antes de entrar. Verifique sua caixa de entrada.",
   user_already_exists: "Já existe uma conta com este e-mail.",
   email_exists: "Já existe uma conta com este e-mail.",

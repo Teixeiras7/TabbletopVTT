@@ -33,8 +33,9 @@ export function SignUpForm() {
         )}
 
         <Field>
-          <FieldLabel htmlFor="displayName">Nome de exibição</FieldLabel>
-          <Input id="displayName" name="displayName" type="text" required minLength={2} maxLength={60} autoComplete="name" />
+          <FieldLabel htmlFor="displayName">Apelido</FieldLabel>
+          <Input id="displayName" name="displayName" type="text" required minLength={2} maxLength={60} autoComplete="nickname" />
+          <FieldDescription>É como você aparece na mesa. Também serve para entrar no lugar do e-mail.</FieldDescription>
           <FieldError>{state.fieldErrors?.displayName}</FieldError>
         </Field>
 

@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "perfis_apelido_unico" ON "perfis" USING btree (lower(translate(btrim("nome"), 'ÁÀÂÃÄÅáàâãäåÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûüÇçÑñÝýÿ', 'AAAAAAaaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCcNnYyy')));

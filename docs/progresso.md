@@ -839,3 +839,11 @@ Tipos, lint e 49 testes de regra ok. **No Chrome**: Mestre iniciou o combate com
 - **Fila na ficha** (`character-sheet.tsx`): marcas e ações gravam uma de cada vez; a última resposta traz o estado gravado. Cliques rápidos na espiral não disputam entre si.
 - **Testes de banco** (`npm run test:db`, `vitest.db.config.ts`, `src/lib/mesas/escritas.db.test.ts`): 14 testes, um por caso de concorrência (2 chamadas juntas, só uma vale) e as regras acima. Travas: recusa em produção (`VERCEL_ENV`/`NODE_ENV`) e se a DATABASE_URL não for o projeto marcado em `TEST_DB_REF` (.env.local); tudo leva TESTE-AUTO e é apagado no fim (e no início, se sobrou de execução interrompida). `npm test` continua só com os testes de regra.
 - Não verificado no Chrome nesta etapa (navegador não respondeu): cliques rápidos na espiral e a linha do chat na tela.
+
+## Entrar com e-mail ou apelido (2026-12-04)
+
+- **Login** (`src/app/login`): campo "E-mail ou apelido". Com `@` é e-mail; sem `@`, o servidor busca o e-mail da conta pelo apelido (`emailForNickname`, `src/lib/db/profiles.ts`, lendo `auth.users`) e entra com e-mail e senha. O e-mail nunca vai ao navegador. Apelido inexistente e senha errada dão a mesma mensagem ("E-mail/apelido ou senha incorretos.").
+- **Apelido único** ignorando maiúsculas, acentos e espaços nas pontas ("João" = "joao"): índice `perfis_apelido_unico` (migration 0028) sobre `nicknameKey` (`schema.ts`, `translate()` sem extensão). A mesma expressão é usada na busca do login.
+- **Cadastro**: o campo virou "Apelido" (com explicação); não pode ter `@`; apelido já usado → "Esse apelido já está em uso". `ensureProfile` só ignora conflito de id (apelido repetido numa corrida dá erro, não conta sem perfil).
+- Verificado no banco novo (transação desfeita): grafias diferentes do mesmo apelido barradas, apelido parecido aceito, busca acha a conta, a conexão do app lê `auth.users`. Testes: `src/lib/auth/schemas.test.ts`.
+- Não verificado: login de verdade pela tela, porque o banco novo ainda não tem usuários (cópia pendente da migração).

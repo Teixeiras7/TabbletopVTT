@@ -18,17 +18,22 @@ export const passwordSchema = z
   .regex(/[0-9]/, "A senha precisa ter pelo menos um número.");
 
 export const signUpSchema = z.object({
+  // O apelido também serve para entrar: sem "@", para nunca ser confundido com um e-mail no login.
   displayName: z
     .string()
     .trim()
-    .min(2, "Informe um nome com pelo menos 2 caracteres.")
-    .max(60, "Nome muito longo."),
+    .min(2, "Informe um apelido com pelo menos 2 caracteres.")
+    .max(60, "Apelido muito longo.")
+    .refine((v) => !v.includes("@"), "O apelido não pode ter @."),
   email: emailSchema,
   password: passwordSchema,
 });
 
+/** Entrar com e-mail ou apelido: com "@" é e-mail; sem, é apelido (o servidor busca o e-mail da conta). */
 export const loginSchema = z.object({
-  email: emailSchema,
+  login: z.string().trim().min(1, "Informe seu e-mail ou apelido.").max(254, "Muito longo."),
   password: z.string().min(1, "Informe sua senha."),
 });
+
+export const isEmailLogin = (login: string) => login.includes("@");
 
