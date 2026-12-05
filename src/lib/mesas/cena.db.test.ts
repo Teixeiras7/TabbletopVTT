@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { characters, gameTableMembers, gameTables, scenes } from "@/lib/db/schema";
 import { TAG } from "@/test/fixtures";
 import { createTestUser, deleteTestUsers } from "@/test/users";
-import { placeToken, removeToken } from "./tokens";
+import { placeToken, removeToken, sceneView } from "./tokens";
 import { updateSceneGridSize } from "./queries";
 
 const master = randomUUID();
@@ -89,5 +89,34 @@ describe("versão da cena: todo aviso sai do banco", () => {
     expect(await version()).toBe(++v);
     await db.execute(sql`delete from combates where cena_id = ${sceneId}`);
     expect(await version()).toBe(++v);
+  });
+});
+
+describe("sceneView: o mapa inteiro numa leitura só, só para quem é da mesa", () => {
+  it("Mestre e jogador recebem grid, tokens, combate e a versão; quem não é da mesa recebe null", async () => {
+    const id = await newCharacter();
+    await placeToken(sceneId, id, player, 5, 6);
+    await db.execute(sql`insert into combates (cena_id, estado) values (${sceneId}, '{"round":2,"turn":0,"order":[]}'::jsonb)`);
+    const v = await version();
+    for (const user of [master, player]) {
+      const view = (await sceneView(sceneId, user))!;
+      expect(view.version).toBe(v);
+      expect(view.gridSize).toBe(40);
+      expect(view.background).toBeNull();
+      expect(view.combat).toMatchObject({ round: 2, turn: 0 });
+      expect(view.tokens.find((t) => t.characterId === id)).toMatchObject({ x: 5, y: 6, ownerId: player, grid: 40 });
+    }
+    const stranger = await createTestUser(`${TAG} Estranho cena`);
+    expect(await sceneView(sceneId, stranger)).toBeNull();
+    await db.execute(sql`delete from combates where cena_id = ${sceneId}`);
+    expect((await sceneView(sceneId, master))!.combat).toBeNull();
+  });
+
+  it("ex-membro (expulso) recebe null", async () => {
+    const gone = await createTestUser(`${TAG} Ex-membro cena`);
+    await db.insert(gameTableMembers).values({ tableId, userId: gone });
+    expect(await sceneView(sceneId, gone)).not.toBeNull();
+    await db.delete(gameTableMembers).where(sql`${gameTableMembers.userId} = ${gone}`);
+    expect(await sceneView(sceneId, gone)).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { listTokens, placeToken, removeToken } from "@/lib/mesas/tokens";
+import { listTokens, placeToken, removeToken, sceneView } from "@/lib/mesas/tokens";
 import { endCombat, endTurn, startCombat } from "@/lib/mesas/combat";
 import { requireUser } from "@/lib/auth/session";
 import { IMAGE_KINDS, imageSize } from "@/lib/mesas/images";
@@ -105,6 +105,13 @@ export async function removeSceneBackgroundAction(sceneId: string): Promise<{ ok
 }
 
 const cellSchema = z.number().int().min(0).max(200);
+
+/** O mapa como o usuário o vê (grid, fundo, tokens, combate e versão); null se não é da mesa. */
+export async function sceneViewAction(sceneId: string) {
+  const user = await requireUser();
+  const parsed = mesaIdSchema.safeParse(sceneId);
+  return parsed.success ? sceneView(parsed.data, user.id) : null;
+}
 
 export async function listTokensAction(sceneId: string) {
   const user = await requireUser();

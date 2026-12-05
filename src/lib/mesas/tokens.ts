@@ -1,7 +1,8 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, gameTableMembers, scenes, tokens } from "@/lib/db/schema";
+import { characters, combats, gameTableMembers, scenes, tokens } from "@/lib/db/schema";
+import type { CombatState } from "@/lib/engine/combat";
 import { canManage, loadAccess } from "./characters";
 import { insideBoard } from "./map";
 import { sceneBoard } from "./queries";
@@ -23,6 +24,43 @@ export async function listTokens(sceneId: string, userId: string): Promise<Token
     .innerJoin(scenes, eq(tokens.sceneId, scenes.id))
     .innerJoin(gameTableMembers, and(eq(gameTableMembers.tableId, scenes.tableId), eq(gameTableMembers.userId, userId)))
     .where(eq(tokens.sceneId, sceneId));
+}
+
+/** O mapa como cada um o vê: grid, fundo, tokens, combate e a versão da cena (o aviso do Realtime). */
+export type SceneView = {
+  version: number;
+  gridSize: number;
+  background: { url: string; width: number | null; height: number | null } | null;
+  tokens: TokenView[];
+  combat: CombatState | null;
+};
+
+/**
+ * Tudo do mapa num SELECT só (uma foto do banco: a versão corresponde exatamente aos tokens e ao combate lidos).
+ * Confere se o usuário é da mesa da cena (a conexão do servidor ignora o RLS): quem não é recebe null.
+ */
+export async function sceneView(sceneId: string, userId: string): Promise<SceneView | null> {
+  const [row] = await db.execute<{ version: number; grid: number; url: string | null; width: number | null; height: number | null; combat: CombatState | null; tokens: TokenView[] }>(sql`
+    select ${scenes.version} as version, ${scenes.gridSize} as grid, ${scenes.backgroundUrl} as url,
+      ${scenes.backgroundWidth} as width, ${scenes.backgroundHeight} as height, ${combats.state} as combat,
+      coalesce((
+        select json_agg(json_build_object('id', ${tokens.id}, 'characterId', ${tokens.characterId}, 'ownerId', ${characters.ownerId},
+          'name', ${characters.name}, 'imageUrl', ${characters.imageUrl}, 'x', ${tokens.x}, 'y', ${tokens.y}, 'grid', ${scenes.gridSize}))
+        from ${tokens} join ${characters} on ${characters.id} = ${tokens.characterId}
+        where ${tokens.sceneId} = ${scenes.id}
+      ), '[]'::json) as tokens
+    from ${scenes}
+    join ${gameTableMembers} on ${gameTableMembers.tableId} = ${scenes.tableId} and ${gameTableMembers.userId} = ${userId}
+    left join ${combats} on ${combats.sceneId} = ${scenes.id}
+    where ${scenes.id} = ${sceneId}`);
+  if (!row) return null;
+  return {
+    version: row.version,
+    gridSize: row.grid,
+    background: row.url ? { url: row.url, width: row.width, height: row.height } : null,
+    tokens: row.tokens,
+    combat: row.combat,
+  };
 }
 
 /**
