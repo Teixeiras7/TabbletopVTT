@@ -66,12 +66,12 @@ afterAll(async () => {
 });
 
 describe("acesso direto ao banco (REST/Realtime)", () => {
-  it("authenticated só tem SELECT nas 8 tabelas com policy de leitura; anon nada; catálogo fechado", async () => {
+  it("authenticated só tem SELECT nas 7 tabelas com policy de leitura; anon nada; catálogo, tokens e combates fechados", async () => {
     const rows = await db.execute<{ grantee: string; table_name: string; privilege_type: string }>(sql`
       select grantee, table_name, privilege_type from information_schema.role_table_grants
       where table_schema = 'public' and grantee in ('anon', 'authenticated') order by 1, 2, 3`);
     expect(rows.map((r) => `${r.grantee}:${r.table_name}:${r.privilege_type}`)).toEqual(
-      ["cenas", "infos", "membros", "mensagens", "mesas", "perfis", "personagens", "tokens"].map((t) => `authenticated:${t}:SELECT`),
+      ["cenas", "infos", "membros", "mensagens", "mesas", "perfis", "personagens"].map((t) => `authenticated:${t}:SELECT`),
     );
   });
 

@@ -333,8 +333,6 @@ export const scenes = pgTable(
     /** Tamanho da imagem de fundo em pixels, lido do arquivo no servidor (define o tabuleiro: casas válidas dos tokens). */
     backgroundWidth: integer("fundo_largura"),
     backgroundHeight: integer("fundo_altura"),
-    /** Combate em andamento (rodada, vez e ordem de iniciativa); null = sem combate. */
-    combat: jsonb("combate").$type<CombatState>(),
     /** Sobe a cada mudança no mapa (tokens, grid, fundo, combate), por trigger no banco: é o aviso do Realtime. */
     version: integer("versao").notNull().default(0),
     createdAt: createdAt(),
@@ -363,7 +361,8 @@ export const combats = pgTable(
 
 /**
  * Personagem no mapa: a casa (`x`,`y`) onde ele está na cena. Um por personagem por cena. Nome e imagem vêm do
- * personagem. `REPLICA IDENTITY FULL` e a publicação `supabase_realtime` vêm de SQL na migration.
+ * personagem. Só o servidor lê (sceneView, que confere quem é da mesa): sem policy, sem GRANT e fora do Realtime
+ * (0036), para o mapa poder esconder tokens de quem não deve vê-los. Mudar aqui sobe `cenas.versao` (trigger).
  */
 export const tokens = pgTable(
   "tokens",
@@ -378,10 +377,5 @@ export const tokens = pgTable(
     unique("tokens_cena_personagem").on(t.sceneId, t.characterId),
     // Teto largo: o limite real depende do grid e da imagem de fundo (boardCells) e é conferido no servidor.
     check("tokens_casa_faixa", sql`${t.x} between 0 and 1000 and ${t.y} between 0 and 1000`),
-    pgPolicy("tokens_ler_membro", {
-      for: "select",
-      to: "authenticated",
-      using: sql`exists (select 1 from cenas s join membros m on m.mesa_id = s.mesa_id where s.id = ${t.sceneId} and m.usuario_id = (select auth.uid()))`,
-    }),
   ],
 ).enableRLS();

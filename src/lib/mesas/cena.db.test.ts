@@ -52,6 +52,26 @@ describe("combates: só o servidor lê", () => {
   });
 });
 
+describe("tokens e combate só pelo servidor (0036)", () => {
+  it("tokens fora do Realtime (a cena continua nele, é o aviso), sem policy e sem grant", async () => {
+    const pub = await db.execute<{ t: string }>(sql`
+      select tablename as t from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename in ('tokens', 'cenas', 'combates')`);
+    expect(pub.map((r) => r.t)).toEqual(["cenas"]);
+    const policies = await db.execute(sql`select 1 from pg_policies where schemaname = 'public' and tablename = 'tokens'`);
+    expect(policies.length).toBe(0);
+    const grants = await db.execute(sql`
+      select 1 from information_schema.role_table_grants where table_schema = 'public' and table_name = 'tokens' and grantee in ('anon', 'authenticated')`);
+    expect(grants.length).toBe(0);
+    const [rls] = await db.execute<{ on: boolean }>(sql`select relrowsecurity as on from pg_class where oid = 'public.tokens'::regclass`);
+    expect(rls!.on).toBe(true);
+  });
+
+  it("cenas não tem mais a coluna combate (o combate vive em combates)", async () => {
+    const cols = await db.execute(sql`select 1 from information_schema.columns where table_schema = 'public' and table_name = 'cenas' and column_name = 'combate'`);
+    expect(cols.length).toBe(0);
+  });
+});
+
 describe("versão da cena: todo aviso sai do banco", () => {
   it("colocar, mover e tirar o token sobem a versão uma vez cada", async () => {
     const id = await newCharacter();

@@ -142,13 +142,10 @@ describe("combate: início, turno e fim", () => {
   });
   // O combate mora em `combates` (só o servidor lê); `cenas.combate` não é mais usada.
   const combat = async () => (await db.select({ c: combats.state }).from(combats).where(eq(combats.sceneId, sceneId)))[0]?.c ?? null;
-  const oldColumn = async () => (await db.select({ c: scenes.combat }).from(scenes).where(eq(scenes.id, sceneId)))[0]!.c;
-
   it("startCombat: uma iniciativa só", async () => {
     const r = await Promise.all([startCombat(sceneId, master), startCombat(sceneId, master)]);
     expect(oks(r)).toBe(1);
     expect(await combat()).toMatchObject({ round: 1, turn: 0 });
-    expect(await oldColumn()).toBeNull();
   });
 
   it("conjurar em combate só na vez do personagem; Nova rodada recusada", async () => {
