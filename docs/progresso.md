@@ -896,3 +896,19 @@ Tipos, lint e 49 testes de regra ok. **No Chrome**: Mestre iniciou o combate com
 - **Pendente:** cadastro de ponta a ponta pelo formulário com e-mail de verdade. O Supabase recusa endereço de teste sem servidor de e-mail ("E-mail inválido"); precisa de um endereço real ou de SMTP próprio.
 - **Painel do Supabase:** senha mínima 8; Site URL e Redirect URLs; SMTP próprio. **Vercel:** `SITE_URL`.
 - **Limite conhecido:** Storage, pior caso de uma conta hostil com envio direto pela API: 10 mesas × (100 imagens de info × 2 MB + 30 personagens × 1 MB + fundo 3 MB), mais que os 750 MB. As imagens reais, reduzidas e em WebP, ficam em centenas de KB.
+
+## Fatia 1a do combate — mapa pelo aviso de versão, combate e tokens só pelo servidor (2026-12-05)
+
+- **Plano:** `docs/plano-combate.md` (fatias 1a a 7). Esta é a 1a; a 1b (criaturas) não começou.
+- **Migrations:**
+  - 0034: tabela `combates` (cópia de `cenas.combate`), `cenas.versao` e as triggers do aviso. Sem ponte: não há deploy usando o banco.
+  - 0035: `tocar_cena` como `SECURITY DEFINER`. **Achado:** depois da 0034, o Supabase Auth não conseguia apagar uma conta dona de mesa ("Database error deleting user"): a cascata disparava a trigger com o papel do Auth, sem UPDATE em `cenas`.
+  - 0036: sai `cenas.combate` (estava vazia em todas as cenas), sai a policy de `tokens`, `tokens` sai do Realtime e perde o SELECT de `authenticated`.
+  - Contagens antes e depois de cada uma iguais (cenas 1, tokens 2, personagens 2, mesas 1; combates 0 ou 1 conforme o teste manual do momento).
+- **Servidor:** `sceneView` (o mapa inteiro num SELECT, só para quem é da mesa); o combate é lido e gravado em `combates` com gravação condicional (começar = INSERT … ON CONFLICT DO NOTHING; vez e fim só se o estado ainda for o lido).
+- **Cliente:** `scene-sync.ts` (ver arquitetura §7.4); o mapa não assina mais `tokens`.
+- **Correção — token que só aparecia com F5:** o jogador colocava o token logo depois de entrar e ele não aparecia. O `SUBSCRIBED` pode chegar antes de o servidor mandar as mudanças do banco, e o mapa novo dependia só do aviso. Agora o canal usa `wait: true` e toda ação própria busca na hora.
+- **Correção — encerrar turno pulava turnos:** dois cliques (ou dono e Mestre) em sequência avançavam duas vezes, porque o servidor não sabia qual vez o usuário via. Agora encerrar turno e combate mandam a vez vista e são recusados se ela passou. "Encerrar combate" saiu da aba Mestre e fica só na lista de turnos (também recolhida).
+- **Testes:** 98 de unidade, 47 de banco. Novos: aviso de versão (colocar, mover, tirar, cascata, grid com 10 tokens no máximo 2 avisos, combate), `sceneView` (Mestre, jogador, estranho, ex-membro), apagar conta pelo Supabase Auth com cascata completa, triggers de apagar como dono, tokens fora do Realtime, `cenas` sem `combate`, sincronia do mapa, vez vista (inclusive quem sai do mapa) e o clique duplo em sequência.
+- **Pendente:** o grupo de testes "duas chamadas juntas: só uma vale" depende de as duas chamadas se cruzarem no banco ("marcas de dano" falhou 1 vez em 3 rodadas). Em análise: separar o que é só teste do que é bug real (efeito em dobro em sequência), antes da fatia 1b.
+- **Build no Windows:** a pasta do projeto fica no OneDrive; o `next build` às vezes falha com EPERM ao apagar arquivos da `.next` (também com um `next dev` aberto). Repetir o build resolveu.

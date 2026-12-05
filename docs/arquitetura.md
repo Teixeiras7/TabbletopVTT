@@ -128,22 +128,25 @@ Postgres, via Drizzle, no backend. Estado de personagens, instâncias, combate, 
 - `postgres_changes`: cena (tamanho do quadrado e fundo) e chat — dados que **todos os participantes podem ver**, 1:1 com a linha.
 - Broadcast como **aviso sem dados** (`infos:<mesa>`, evento `changed`): aba Infos. Existe porque parte das infos é **oculta para jogadores**; com `postgres_changes`, o conteúdo de cada linha iria para quem estivesse assinando, e um `UPDATE` que oculta uma info que o jogador já viu nem chegaria a ele (a RLS esconde a linha nova). Aqui o canal só diz "mudou" e cada cliente busca a própria lista no servidor, já filtrada para o papel dele. Um cliente mal-intencionado que mande o aviso só provoca uma busca a mais.
 
-### 7.4 Como está hoje (Etapa 2C) — vale sobre o texto acima
+### 7.4 Como está hoje (Etapa 2C; mapa revisto na fatia 1a do combate) — vale sobre o texto acima
 
 | Canal | Tipo | Filtro no servidor | O cliente faz |
 |---|---|---|---|
-| `scene:<cena>`, tabela `cenas` | postgres_changes UPDATE | `id=eq.<cena>` | aplica grid, fundo e combate; avisa as fichas abertas |
-| `scene:<cena>`, tabela `tokens` | INSERT/UPDATE | `cena_id=eq.<cena>` | busca a lista de tokens de novo (guarda de ordem: só a última resposta vale) |
-| `scene:<cena>`, tabela `tokens` | DELETE | nenhum (o Realtime não filtra DELETE; com RLS só traz o id) | id fora da lista local é ignorado; o que está sai da lista |
+| `scene:<cena>`, tabela `cenas` | postgres_changes UPDATE, com `postgres_changes_options.wait` | `id=eq.<cena>` | só lê `versao` (o aviso); versão nova → busca o `sceneView` |
 | `chat:<mesa>`, tabela `mensagens` | INSERT / DELETE | `mesa_id=eq.<mesa>` / nenhum | acrescenta / tira da lista local (id desconhecido não casa) |
 | `characters:<mesa>`, `infos:<mesa>` | broadcast do cliente | — | só o aviso "mudou", **sem dados**; cada cliente busca o que pode ver |
 | `presence:mesa:<mesa>` | presence | — | quem está online |
 
 - Dados só chegam por `postgres_changes` (passam pelo RLS) ou pelo servidor. Broadcast vindo do cliente é forjável: nunca leva dados.
-- `REPLICA IDENTITY FULL` em `cenas`, `tokens` e `mensagens`; `authenticated` tem só SELECT nas tabelas com policy de leitura (migration 0027); as policies usam `(select auth.uid())` (0029), avaliado uma vez por consulta.
-- O mapa nasce com os tokens vindos da página (`listTokens`, uma query que confere que o usuário é membro).
+- `REPLICA IDENTITY FULL` em `cenas` e `mensagens`; `authenticated` tem só SELECT nas tabelas com policy de leitura (migration 0027); as policies usam `(select auth.uid())` (0029), avaliado uma vez por consulta.
+- **Mapa pelo aviso de versão (fatia 1a, migrations 0034–0036):**
+  - `cenas.versao` sobe por trigger no banco a cada mudança no mapa: tokens e `combates` (triggers por comando, com tabelas de transição: um aviso por comando, inclusive em cascata) e grid/fundo (trigger de linha em `cenas`). `tocar_cena` é `SECURITY DEFINER` (0035): a cascata de apagar uma conta pelo Supabase Auth roda com o papel dele, que não grava em `cenas`.
+  - `tokens` e `combates` não são lidos direto (RLS sem policy nem GRANT, fora do Realtime; tokens desde a 0036). Só o servidor lê, pelo `sceneView` (`src/lib/mesas/tokens.ts`): versão, grid, fundo, tokens e combate num SELECT só, para quem é da mesa (ex-membro recebe null). Isso prepara esconder tokens na fatia 1b.
+  - O cliente (`src/lib/mesas/scene-sync.ts`, puro e testado): uma busca por vez; aviso no meio marca "buscar de novo"; resposta mais velha que a aplicada é descartada; busca também ao conectar (`SUBSCRIBED`), ao voltar para a aba e depois de cada ação própria (colocar, mover, tirar token, grid, fundo, encerrar turno ou combate), porque um aviso pode se perder. As fichas abertas buscam de novo só quando o combate começa, termina, ou a rodada ou a vez mudam.
+  - `wait: true` no canal: sem ele, o `SUBSCRIBED` pode chegar antes de o servidor mandar as mudanças do banco, e uma mudança logo depois de entrar se perdia.
+- **Encerrar turno e encerrar combate** mandam a vez que o usuário via (`{ round, entry: { tipo, id } }`, `seenTurn` em `src/lib/engine/combat.ts`; `tipo` = personagem, criatura na 1b). Se ela já passou, o servidor recusa (`CHANGED_MEANWHILE`): o clique duplo não pula turnos. A chave não é o índice: se o da vez sai do mapa, a próxima vez pode cair no mesmo índice.
 - Encerrar turno: a vez e o zeramento das ações de quem começa vão num comando SQL só (`saveTurn`, `src/lib/mesas/combat.ts`), então o aviso da cena nunca chega antes das ações zeradas.
-- Tabuleiro (Etapa 2F): casas válidas = `boardCells(imagem, grid)` em `src/lib/mesas/map.ts`, a mesma conta no navegador e no servidor. O tamanho da imagem é lido no servidor do arquivo baixado do Storage depois do envio (`imageSize`), nunca do navegador. Mudar o grid ou o fundo recoloca os tokens no mesmo comando SQL da cena; `placeToken` recusa casa fora. Como cena e tokens chegam em eventos separados, a tela mostra cada token já recolocado pelo grid atual (`TokenView.grid` = grid da leitura), então não pisca.
+- Tabuleiro (Etapa 2F): casas válidas = `boardCells(imagem, grid)` em `src/lib/mesas/map.ts`, a mesma conta no navegador e no servidor. O tamanho da imagem é lido no servidor do arquivo baixado do Storage depois do envio (`imageSize`), nunca do navegador. Mudar o grid ou o fundo recoloca os tokens no mesmo comando SQL da cena; `placeToken` recusa casa fora. Grid e tokens chegam juntos pelo `sceneView`; a recolocação pelo grid atual (`TokenView.grid` = grid da leitura) fica como garantia para não piscar.
 
 ## 8. Gerenciamento de estado no frontend
 
@@ -215,7 +218,7 @@ Cada função recebe dados estruturados (o estado relevante já carregado) e ret
 
 ## 12.2 Brechas e limites de conta (Etapa 2E) — vale sobre o texto acima
 
-- **Acesso direto (REST/Realtime):** `anon` nada; `authenticated` só SELECT nas 8 tabelas com policy de leitura (0027), sem TRUNCATE/REFERENCES/TRIGGER/MAINTAIN, também nas tabelas futuras (0033). Catálogo fechado. Sem policy de escrita (a `cenas_editar_mestre` saiu na 0031).
+- **Acesso direto (REST/Realtime):** `anon` nada; `authenticated` só SELECT nas 7 tabelas com policy de leitura (0027; `tokens` saiu na 0036, `combates` nunca teve), sem TRUNCATE/REFERENCES/TRIGGER/MAINTAIN, também nas tabelas futuras (0033). Catálogo fechado. Sem policy de escrita (a `cenas_editar_mestre` saiu na 0031).
 - **CHECKs** (0031): tamanhos de texto iguais ao zod, `xp` 0–1000, `dinheiro` 0–1.000.000, `tamanho_grid` só os de `GRID_SIZES`, `tokens.x/y` 0–1000 (teto largo: o limite real é `boardCells`, no servidor), jsonb com teto de bytes pelo maior caso real (notas 512 KiB, inventário 384 KiB, detalhes 12 KiB).
 - **Tetos de quantidade** (`src/lib/mesas/limits.ts`): 10 mesas criadas por usuário, 30 personagens por mesa, 100 infos por mesa (triggers que travam a linha "pai" antes de contar, erro `TE001` com a mensagem), 30 notas e 50 itens de texto por personagem (CHECK na lista e conferência no servidor).
 - **Conta = perfil:** trigger `criar_perfil` (SECURITY DEFINER, `search_path` vazio) em `auth.users`; apelido inválido ou repetido desfaz a conta inteira. Apagar a conta apaga perfil, mesas dela, participações e personagens; mensagens e infos ficam sem autor (info sem autor é do Mestre).
