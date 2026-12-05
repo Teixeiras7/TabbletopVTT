@@ -2,9 +2,10 @@
 // (`npm run test:db`, trava em src/test/db-guard.ts). Tudo leva TESTE-AUTO e é apagado no fim, mesmo se falhar.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, gameTableMembers, gameTables, scenes } from "@/lib/db/schema";
+import { characters, gameTableMembers, gameTables, scenes, tokens } from "@/lib/db/schema";
 import { TAG } from "@/test/fixtures";
 import { createTestUser, deleteTestUsers } from "@/test/users";
 import { placeToken, removeToken, sceneView } from "./tokens";
@@ -118,5 +119,52 @@ describe("sceneView: o mapa inteiro numa leitura só, só para quem é da mesa",
     expect(await sceneView(sceneId, gone)).not.toBeNull();
     await db.delete(gameTableMembers).where(sql`${gameTableMembers.userId} = ${gone}`);
     expect(await sceneView(sceneId, gone)).toBeNull();
+  });
+});
+
+describe("apagar a conta pelo Supabase Auth leva tudo junto", () => {
+  // O Supabase Auth apaga com o papel dele (sem acesso às tabelas do app): as triggers de apagar tokens e combates
+  // (as únicas que uma cascata alcança) não podem depender do papel de quem apaga.
+  it("dona de mesa com cena, personagem no mapa e combate: apaga, e a cascata leva mesa, cena, token, combate e perfil", async () => {
+    const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+    const { data, error } = await admin.auth.admin.createUser({
+      email: `teste-auto-${randomUUID().slice(0, 8)}@exemplo.test`,
+      password: `Ta1${randomUUID()}`,
+      user_metadata: { display_name: `Apagável ${randomUUID().slice(0, 6)}` },
+    });
+    expect(error).toBeNull();
+    const owner = data.user!.id;
+    const [mesa] = await db
+      .insert(gameTables)
+      .values({ name: `${TAG} apagar`, ownerId: owner, inviteCode: `TA${randomUUID().slice(0, 6).toUpperCase()}` })
+      .returning({ id: gameTables.id });
+    await db.insert(gameTableMembers).values({ tableId: mesa!.id, userId: owner });
+    const [scene] = await db.insert(scenes).values({ tableId: mesa!.id, gridSize: 40 }).returning({ id: scenes.id });
+    const [ch] = await db.insert(characters).values({ tableId: mesa!.id, ownerId: owner, name: `${TAG} apagar`, choices: {}, details: {} }).returning({ id: characters.id });
+    await db.insert(tokens).values({ sceneId: scene!.id, characterId: ch!.id, x: 1, y: 1 });
+    await db.execute(sql`insert into combates (cena_id, estado) values (${scene!.id}, '{"round":1,"turn":0,"order":[]}'::jsonb)`);
+
+    expect((await admin.auth.admin.deleteUser(owner)).error).toBeNull();
+
+    const [left] = await db.execute<Record<string, number>>(sql`select
+      (select count(*)::int from auth.users where id = ${owner}) as conta,
+      (select count(*)::int from perfis where id = ${owner}) as perfil,
+      (select count(*)::int from mesas where id = ${mesa!.id}) as mesa,
+      (select count(*)::int from membros where mesa_id = ${mesa!.id}) as membros,
+      (select count(*)::int from cenas where id = ${scene!.id}) as cena,
+      (select count(*)::int from personagens where id = ${ch!.id}) as personagem,
+      (select count(*)::int from tokens where cena_id = ${scene!.id}) as tokens,
+      (select count(*)::int from combates where cena_id = ${scene!.id}) as combate`);
+    expect(left).toEqual({ conta: 0, perfil: 0, mesa: 0, membros: 0, cena: 0, personagem: 0, tokens: 0, combate: 0 });
+  });
+
+  it("toda trigger de apagar em public roda como o dono, e ninguém de fora executa a função", async () => {
+    const rows = await db.execute<{ fn: string; definer: boolean; anon: boolean; logado: boolean }>(sql`
+      select distinct p.proname as fn, p.prosecdef as definer,
+        has_function_privilege('anon', p.oid, 'EXECUTE') as anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') as logado
+      from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
+      where not t.tgisinternal and c.relnamespace = 'public'::regnamespace and t.tgtype & 8 > 0`);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(r).toEqual({ fn: r.fn, definer: true, anon: false, logado: false });
   });
 });

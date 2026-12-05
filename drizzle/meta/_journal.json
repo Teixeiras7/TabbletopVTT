@@ -246,6 +246,13 @@
       "when": 1796491979985,
       "tag": "0034_cena_versao_combates",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796495731499,
+      "tag": "0035_tocar_cena_definer",
+      "breakpoints": true
     }
   ]
 }
