@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { TurnSpend } from "@/lib/engine/character";
 import type { CharacterDetails } from "@/lib/engine/character";
@@ -56,16 +56,12 @@ export function CharacterSheetView({
   // (o servidor recusaria a segunda com "Mudou ao mesmo tempo"). A última resposta traz o estado gravado.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const pending = useRef(0);
+  // Espera de 400 ms: cliques seguidos na espiral/ações viram uma gravação só (o último valor de cada campo).
+  type Patch = { marks?: number[]; actionsUsed?: TurnSpend[] };
+  const draft = useRef<Patch>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  if (!sheet || !details) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Não foi possível montar a ficha de {view.name}: as escolhas guardadas não batem mais com o catálogo do livro.
-      </p>
-    );
-  }
-
-  function persist(patch: { marks?: number[]; actionsUsed?: TurnSpend[] }) {
+  function persist(patch: Patch) {
     pending.current++;
     const send = () =>
       updateCharacterStateAction(view.id, patch).then((r) => {
@@ -79,13 +75,50 @@ export function CharacterSheetView({
       });
     queue.current = queue.current.then(send, send);
   }
+  function flush() {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const patch = draft.current;
+    draft.current = {};
+    if (patch.marks || patch.actionsUsed) persist(patch);
+  }
+  // A versão mais recente de flush (com o onChanged atual), para o timer e para a saída da página.
+  const flushRef = useRef(flush);
+  useEffect(() => {
+    flushRef.current = flush;
+  });
+  function schedule(patch: Patch) {
+    draft.current = { ...draft.current, ...patch };
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => flushRef.current(), 400);
+  }
+  // O que está esperando é gravado na hora ao fechar/remontar a ficha, trocar de aba ou sair da página.
+  useEffect(() => {
+    const flushNow = () => flushRef.current();
+    const onHidden = () => document.visibilityState === "hidden" && flushNow();
+    window.addEventListener("pagehide", flushNow);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", flushNow);
+      document.removeEventListener("visibilitychange", onHidden);
+      flushNow();
+    };
+  }, []);
+
+  if (!sheet || !details) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Não foi possível montar a ficha de {view.name}: as escolhas guardadas não batem mais com o catálogo do livro.
+      </p>
+    );
+  }
   const changeMarks = (next: number[]) => {
     setMarks(next);
-    persist({ marks: next });
+    schedule({ marks: next });
   };
   const changeActions = (next: TurnSpend[]) => {
     setActionsUsed(next);
-    persist({ actionsUsed: next });
+    schedule({ actionsUsed: next });
   };
 
   return (
