@@ -215,7 +215,7 @@ describe("ex-membro não age mais", () => {
     expect((await editInventory(id, player, { type: "money", money: 999 })).ok).toBe(false);
     expect((await setMoney(id, player, 999)).ok).toBe(false);
     expect((await negotiate(id, player, "buy", "INT")).ok).toBe(false);
-    expect((await castSpell(id, player, "acender-fogo")).ok).toBe(false);
+    expect((await castSpell(id, player, "acender-fogo", { magic: { focus: 3, fatigue: 0, exhausted: 0 }, actionsUsed: [] })).ok).toBe(false);
     expect((await createCharacter(mesa, player, caster, details)).ok).toBe(false);
     expect(await sendChatMessage(mesa, player, "oi")).toBeNull();
     expect(await createInfo(mesa, player, { kind: "note", name: "n", description: "x", imageUrl: null })).toBeNull();

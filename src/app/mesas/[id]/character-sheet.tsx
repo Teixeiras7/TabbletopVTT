@@ -118,7 +118,7 @@ export function CharacterSheetView({
         <AbilitiesTab sheet={sheet} />
       </TabsContent>
       <TabsContent value="magias">
-        <SpellsTab sheet={sheet} characterId={view.id} magic={view.magic} onChanged={onChanged} />
+        <SpellsTab sheet={sheet} characterId={view.id} magic={view.magic} actionsUsed={actionsUsed} onChanged={onChanged} />
       </TabsContent>
       <TabsContent value="notas">
         <NotesTab characterId={view.id} notes={view.notes} onChanged={onChanged} />

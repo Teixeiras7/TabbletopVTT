@@ -1,5 +1,6 @@
 "use server";
 
+import { seenStateSchema, type SeenState } from "@/lib/mesas/seen-state";
 import { requireUser } from "@/lib/auth/session";
 import { getCatalog, getCatalogForWizard } from "@/lib/catalog/db";
 import { ATTRIBUTES, type Catalog } from "@/lib/catalog/schemas";
@@ -192,24 +193,25 @@ export async function rollInjuryAction(characterId: string) {
 }
 
 /** Ataque mágico ou dano de uma magia ofensiva conhecida; o resultado vai para o chat. */
-export async function rollSpellAction(characterId: string, slug: string, kind: "attack" | "damage", boosted = false) {
+/** `seen`: foco, fadiga e ações como a ficha mostrava (só conta ao ampliar, que gasta 1). */
+export async function rollSpellAction(characterId: string, slug: string, kind: "attack" | "damage", boosted = false, seen: SeenState = {}) {
   const user = await requireUser();
   const p = z
-    .object({ id: characterIdSchema, slug: z.string().max(80), kind: z.enum(["attack", "damage"]), boosted: z.boolean() })
-    .safeParse({ id: characterId, slug, kind, boosted });
-  return p.success ? rollSpell(p.data.id, user.id, p.data.slug, p.data.kind, p.data.boosted) : { ok: false as const, error: "Pedido inválido." };
+    .object({ id: characterIdSchema, slug: z.string().max(80), kind: z.enum(["attack", "damage"]), boosted: z.boolean(), seen: seenStateSchema })
+    .safeParse({ id: characterId, slug, kind, boosted, seen });
+  return p.success ? rollSpell(p.data.id, user.id, p.data.slug, p.data.kind, p.data.boosted, p.data.seen) : { ok: false as const, error: "Pedido inválido." };
 }
 
 /** Conjura uma magia (dentro ou fora do combate), gastando foco/fadiga e, em combate, a ação rápida. */
-export async function castSpellAction(characterId: string, slug: string) {
+export async function castSpellAction(characterId: string, slug: string, seen: SeenState) {
   const user = await requireUser();
-  const p = z.object({ id: characterIdSchema, slug: z.string().max(80) }).safeParse({ id: characterId, slug });
-  return p.success ? castSpell(p.data.id, user.id, p.data.slug) : { ok: false as const, error: "Pedido inválido." };
+  const p = z.object({ id: characterIdSchema, slug: z.string().max(80), seen: seenStateSchema }).safeParse({ id: characterId, slug, seen });
+  return p.success ? castSpell(p.data.id, user.id, p.data.slug, p.data.seen) : { ok: false as const, error: "Pedido inválido." };
 }
 
 /** Fora do combate: passa a rodada de magia (foco = ARC, fadiga − ARC). */
-export async function magicNewRoundAction(characterId: string) {
+export async function magicNewRoundAction(characterId: string, seen: SeenState) {
   const user = await requireUser();
-  const id = characterIdSchema.safeParse(characterId);
-  return id.success ? magicNewRound(id.data, user.id) : { ok: false as const, error: "Pedido inválido." };
+  const p = z.object({ id: characterIdSchema, seen: seenStateSchema }).safeParse({ id: characterId, seen });
+  return p.success ? magicNewRound(p.data.id, user.id, p.data.seen) : { ok: false as const, error: "Pedido inválido." };
 }

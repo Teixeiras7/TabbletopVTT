@@ -13,7 +13,8 @@ import { seenTurn } from "@/lib/engine/combat";
 
 const idx = indexCatalog(catalogFromFiles);
 import { createTestUser, deleteTestUsers } from "@/test/users";
-import { castSpell, chooseAdvance, createCharacterNote, editInventory, magicNewRound, rollSpell, updateCharacterState } from "./characters";
+import { castSpell, chooseAdvance, createCharacterNote, editInventory, getCharacter, magicNewRound, rollSpell, spendBoost, updateCharacterState } from "./characters";
+import { seenOf } from "./seen-state";
 import { endNegotiation, negotiate, setMoney } from "./shop";
 import { endCombat, endTurn, startCombat } from "./combat";
 
@@ -62,6 +63,9 @@ afterAll(async () => {
   await (globalThis as unknown as { pg?: { end: () => Promise<void> } }).pg?.end();
 });
 
+/** O estado que a ficha mostra (o que o cliente manda nas ações que gastam foco, fadiga ou ações do turno). */
+const sheetSeen = async (id: string) => seenOf((await getCharacter(id, player))!);
+
 describe("duas chamadas juntas: só uma vale", () => {
   it("marcas de dano (updateCharacterState)", async () => {
     const id = await newCharacter();
@@ -74,7 +78,8 @@ describe("duas chamadas juntas: só uma vale", () => {
 
   it("conjurar (saveState): o custo sai uma vez só", async () => {
     const id = await newCharacter();
-    const r = await Promise.all([castSpell(id, player, "acender-fogo"), castSpell(id, player, "acender-fogo")]);
+    const viewed = await sheetSeen(id);
+    const r = await Promise.all([castSpell(id, player, "acender-fogo", viewed), castSpell(id, player, "acender-fogo", viewed)]);
     expect(oks(r)).toBe(1);
     const cost = idx.spells.get("acender-fogo")!.cost;
     const magic = ((await read(id)).state as { magic: { focus: number; fatigue: number } }).magic;
@@ -154,8 +159,8 @@ describe("combate: início, turno e fim", () => {
   it("conjurar em combate só na vez do personagem; Nova rodada recusada", async () => {
     const order = (await combat())!.order.map((i) => i.characterId);
     const waiting = order[1]!;
-    expect(errorOf(await castSpell(waiting, player, "acender-fogo"))).toMatch(/vez do personagem/);
-    expect(errorOf(await magicNewRound(order[0]!, player))).toMatch(/início do turno/);
+    expect(errorOf(await castSpell(waiting, player, "acender-fogo", await sheetSeen(waiting)))).toMatch(/vez do personagem/);
+    expect(errorOf(await magicNewRound(order[0]!, player, await sheetSeen(order[0]!)))).toMatch(/início do turno/);
   });
 
   const spentActions = async (id: string) => ((await read(id)).state as { actionsUsed?: string[] }).actionsUsed;
@@ -210,10 +215,50 @@ describe("combate: início, turno e fim", () => {
   });
 });
 
+describe("segundo clique com a ficha antiga na tela é recusado (estado visto)", () => {
+  const magicOf = async (id: string) => (await getCharacter(id, player))!.magic!;
+
+  it("conjurar: o custo sai uma vez só", async () => {
+    const id = await newCharacter();
+    const viewed = await sheetSeen(id);
+    expect((await castSpell(id, player, "acender-fogo", viewed)).ok).toBe(true);
+    const after = await magicOf(id);
+    expect(await castSpell(id, player, "acender-fogo", viewed)).toEqual({ ok: false, error: CHANGED_MEANWHILE });
+    expect(await magicOf(id)).toEqual(after);
+  });
+
+  it("ampliar: cobra 1 uma vez só", async () => {
+    const id = await newCharacter();
+    const viewed = await sheetSeen(id);
+    expect((await spendBoost(id, player, viewed)).ok).toBe(true);
+    const after = await magicOf(id);
+    expect(await spendBoost(id, player, viewed)).toEqual({ ok: false, error: CHANGED_MEANWHILE });
+    expect(await magicOf(id)).toEqual(after);
+  });
+
+  it("nova rodada: vale uma vez sobre a ficha vista", async () => {
+    const id = await newCharacter();
+    await castSpell(id, player, "acender-fogo", await sheetSeen(id)); // gasta foco, para a nova rodada mudar algo
+    const viewed = await sheetSeen(id);
+    expect((await magicNewRound(id, player, viewed)).ok).toBe(true);
+    const after = await magicOf(id);
+    expect(after.focus).toBe(after.arc);
+    expect(await magicNewRound(id, player, viewed)).toEqual({ ok: false, error: CHANGED_MEANWHILE }); // a tela ainda mostrava o foco gasto
+    expect(await magicOf(id)).toEqual(after);
+  });
+
+  it("marca de dano gravada no meio não atrapalha conjurar (a ação só compara foco, fadiga e ações)", async () => {
+    const id = await newCharacter();
+    const viewed = await sheetSeen(id);
+    expect((await updateCharacterState(id, player, { marks: m(1) })).ok).toBe(true);
+    expect((await castSpell(id, player, "acender-fogo", viewed)).ok).toBe(true);
+  });
+});
+
 describe("regras corrigidas", () => {
   it("ampliar o dano de magia sem POD não cobra foco/fadiga", async () => {
     const id = await newCharacter();
-    const r = await rollSpell(id, player, "acender-fogo", "damage", true);
+    const r = await rollSpell(id, player, "acender-fogo", "damage", true, await sheetSeen(id));
     expect(r.ok).toBe(false);
     expect((await read(id)).state).toEqual({});
   });

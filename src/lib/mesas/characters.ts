@@ -29,6 +29,7 @@ import { CHANGED_MEANWHILE, updateIfUnchanged } from "@/lib/db/guarded";
 import { isArcaneShot, newRound, spendMagic, type MagicState, type Tradition } from "@/lib/engine/magic";
 import { addItem, isCatalogItem, itemKey, startingInventory } from "@/lib/engine/inventory";
 import { advanceSchema, characterStateSchema, inventoryOpSchema, choicesSchema, detailsSchema, noteSchema } from "./character-schemas";
+import { matchesSeen, type SeenPart, type SeenState } from "./seen-state";
 
 // Mesma regra do resto de mesas/: o backend usa a conexão privilegiada (ignora RLS), então
 // "participa?", "é o dono?" e "é o Mestre?" são checados aqui.
@@ -535,7 +536,7 @@ export async function rollCharacterInjury(characterId: string, userId: string) {
  * dano 2d6 + POD. Ampliada: +1 dado e custa 1 foco/fadiga, cobrado só depois de tudo validado. Só magias que o
  * personagem conhece; o total é calculado aqui e vai para o chat.
  */
-export async function rollSpell(characterId: string, userId: string, slug: string, kind: "attack" | "damage", boosted = false) {
+export async function rollSpell(characterId: string, userId: string, slug: string, kind: "attack" | "damage", boosted = false, seen: SeenState = {}) {
   const a = await loadAccess(characterId, userId);
   if (!a || !canManage(a)) return { ok: false as const, error: "Só o dono ou o Mestre rolam por este personagem." };
   const choices = choicesSchema.safeParse(a.choices);
@@ -546,7 +547,7 @@ export async function rollSpell(characterId: string, userId: string, slug: strin
   if (known.offensiveText === "N") return { ok: false as const, error: `${known.name} não é ofensiva.` };
   if (kind === "damage" && typeof known.pod !== "number") return { ok: false as const, error: `${known.name} não tem POD para rolar dano.` };
   if (boosted) {
-    const paid = await spendBoost(characterId, userId); // ampliar custa 1 foco/fadiga
+    const paid = await spendBoost(characterId, userId, seen); // ampliar custa 1 foco/fadiga
     if (!paid.ok) return paid;
   }
 
@@ -610,6 +611,17 @@ async function casterOf(characterId: string, userId: string) {
   return { a, sheet, tradition: sheet.tradition, arc, magic: magicOf(a.state, arc) } as const;
 }
 
+const CHANGED_ERROR = { ok: false as const, error: CHANGED_MEANWHILE };
+
+/**
+ * A ficha ainda está como o usuário via (`seen`), nas partes de que a ação depende? Senão a ação é recusada: um segundo
+ * clique antes de a tela atualizar não gasta duas vezes (ver seen-state.ts). Ações de combate futuras usam o mesmo.
+ */
+function isSeen(state: unknown, arc: number, seen: SeenState, parts: SeenPart[]) {
+  const s = characterStateSchema.safeParse(state ?? {});
+  return matchesSeen({ magic: magicOf(state, arc), actionsUsed: (s.success && s.data.actionsUsed) || [] }, seen, parts);
+}
+
 const fatigueCard = (name: string, t: { rolls: number[]; total: number; fatigue: number; passed: boolean }) => ({
   title: "Teste de fadiga",
   total: t.total,
@@ -625,7 +637,7 @@ const resourceText = (tradition: Tradition, m: MagicState, arc: number) =>
  * Conjura uma magia conhecida, dentro ou fora do combate: gasta o custo em foco/fadiga (p. 224-226). Em combate,
  * gasta também a ação rápida do turno, exceto tiro arcano (p. 226). Avisa no chat.
  */
-export async function castSpell(characterId: string, userId: string, slug: string) {
+export async function castSpell(characterId: string, userId: string, slug: string, seen: SeenState) {
   const c = await casterOf(characterId, userId);
   if ("error" in c) return { ok: false as const, error: c.error };
   const known = c.sheet.spells.find((s) => s.slug === slug)?.spell;
@@ -638,6 +650,7 @@ export async function castSpell(characterId: string, userId: string, slug: strin
   if (inCombat && !myTurn) return { ok: false as const, error: "Em combate, só dá para conjurar na vez do personagem." };
   const needsAction = inCombat && !isArcaneShot(slug);
   if (needsAction && !canSpend(used, "quick")) return { ok: false as const, error: "Sem ação rápida neste turno para conjurar." };
+  if (!isSeen(c.a.state, c.arc, seen, needsAction ? ["magic", "actionsUsed"] : ["magic"])) return CHANGED_ERROR;
 
   const r = spendMagic(c.tradition, c.arc, c.magic, known.cost);
   if (!r.ok) return r;
@@ -654,9 +667,10 @@ export async function castSpell(characterId: string, userId: string, slug: strin
 }
 
 /** Ampliar uma jogada mágica custa 1 foco/fadiga (p. 224-225). Chamado antes de rolar ampliado. */
-export async function spendBoost(characterId: string, userId: string) {
+export async function spendBoost(characterId: string, userId: string, seen: SeenState) {
   const c = await casterOf(characterId, userId);
   if ("error" in c) return { ok: false as const, error: c.error };
+  if (!isSeen(c.a.state, c.arc, seen, ["magic"])) return CHANGED_ERROR;
   const r = spendMagic(c.tradition, c.arc, c.magic, 1);
   if (!r.ok) return r;
   if (!(await saveState(characterId, c.a.state, { magic: r.state }))) return { ok: false as const, error: CHANGED_MEANWHILE };
@@ -665,11 +679,12 @@ export async function spendBoost(characterId: string, userId: string) {
 }
 
 /** Nova rodada (fora do combate, pelo botão; no combate, no início do turno): foco = ARC, fadiga − ARC. */
-export async function magicNewRound(characterId: string, userId: string) {
+export async function magicNewRound(characterId: string, userId: string, seen: SeenState) {
   const c = await casterOf(characterId, userId);
   if ("error" in c) return { ok: false as const, error: c.error };
   // No combate a rodada de magia passa sozinha no início do turno; o botão é só para fora do combate.
   if ((await combatStatus(characterId)).inCombat) return { ok: false as const, error: "Em combate, foco e fadiga se renovam no início do turno." };
+  if (!isSeen(c.a.state, c.arc, seen, ["magic"])) return CHANGED_ERROR;
   if (!(await saveState(characterId, c.a.state, { magic: newRound(c.magic, c.arc) }))) return { ok: false as const, error: CHANGED_MEANWHILE };
   return { ok: true as const };
 }

@@ -6,6 +6,8 @@ import type { CharacterSheet } from "@/lib/engine/character";
 import { cn } from "@/lib/utils";
 import type { CharacterView } from "@/lib/mesas/characters";
 import { castSpellAction, magicNewRoundAction, rollSpellAction } from "./character-actions";
+import { seenOf } from "@/lib/mesas/seen-state";
+import type { TurnSpend } from "@/lib/engine/character";
 import { CARD_GRID, ExpandCard, Section, useOpenSet } from "./sheet-ficha";
 
 const dash = (v: string | number | null) => (v === null || v === "" ? "—" : String(v));
@@ -13,17 +15,19 @@ const dash = (v: string | number | null) => (v === null || v === "" ? "—" : St
 /**
  * Magias que o personagem conhece, no cartão padrão da ficha. Ofensivas têm Ataque (2d6 + ARC) e, com POD, Dano
  * (2d6 + POD); "Ampliar" soma 1 dado à próxima jogada. O servidor rola e manda para o chat.
- * Ainda não desconta foco/fadiga da ampliação nem do custo da magia.
  */
 export function SpellsTab({
   sheet,
   characterId,
   magic,
+  actionsUsed,
   onChanged,
 }: {
   sheet: CharacterSheet;
   characterId: string;
   magic: CharacterView["magic"];
+  /** Ações do turno como a ficha mostra (vão no estado visto ao conjurar em combate). */
+  actionsUsed: TurnSpend[];
   onChanged: () => void;
 }) {
   const [open, toggle] = useOpenSet();
@@ -31,24 +35,26 @@ export function SpellsTab({
   const [boosted, setBoosted] = useState(false);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
 
-  /** Conjurar, nova rodada e rolagens passam pelo servidor (gasta foco/fadiga); depois a ficha busca o estado novo. */
+  // O que a tela mostra agora: vai junto nas ações que gastam foco, fadiga ou ações. Se mudou (segundo clique antes de
+  // a ficha atualizar, ou outra pessoa), o servidor recusa e nada é gasto duas vezes.
+  const seen = seenOf({ magic, actionsUsed });
+
+  /** Conjurar, nova rodada e rolagens passam pelo servidor; depois (deu certo ou não) a ficha busca o estado novo. */
   async function run(task: () => Promise<{ ok: boolean; error?: string }>, okText: string) {
     setBusy(true);
     const result = await task();
     setBusy(false);
     setMessage(result.ok ? { error: false, text: okText } : { error: true, text: result.error ?? "Não foi possível." });
-    if (result.ok) onChanged();
+    onChanged();
     return result.ok;
   }
 
   async function roll(slug: string, name: string, kind: "attack" | "damage") {
     setBusy(true);
-    const result = await rollSpellAction(characterId, slug, kind, boosted);
+    const result = await rollSpellAction(characterId, slug, kind, boosted, seen);
     setBusy(false);
-    if (result.ok) {
-      setBoosted(false); // ampliação vale para uma jogada
-      onChanged();
-    }
+    if (result.ok) setBoosted(false); // ampliação vale para uma jogada
+    onChanged();
     setMessage(
       result.ok
         ? { error: false, text: `${kind === "attack" ? "Ataque" : "Dano"} de ${name} rolado: veja no chat.` }
@@ -95,7 +101,7 @@ export function SpellsTab({
             className="ml-auto h-7"
             disabled={busy}
             title="Fora do combate: passa a rodada (foco volta a ARC; fadiga cai ARC). No combate isso acontece no início do turno."
-            onClick={() => run(() => magicNewRoundAction(characterId), "Nova rodada: recursos de magia atualizados.")}
+            onClick={() => run(() => magicNewRoundAction(characterId, seen), "Nova rodada: recursos de magia atualizados.")}
           >
             Nova rodada
           </Button>
@@ -128,7 +134,7 @@ export function SpellsTab({
                       size="sm"
                       className="h-7"
                       disabled={busy}
-                      onClick={() => run(() => castSpellAction(characterId, slug), `${name} conjurada: veja no chat.`)}
+                      onClick={() => run(() => castSpellAction(characterId, slug, seen), `${name} conjurada: veja no chat.`)}
                     >
                       Conjurar
                     </Button>
