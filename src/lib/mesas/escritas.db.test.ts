@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, like, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { characters, chatMessages, combats, gameTableMembers, gameTables, profiles, scenes, tokens } from "@/lib/db/schema";
-import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
+import { CHANGED_MEANWHILE, updateIfUnchanged } from "@/lib/db/guarded";
 import { TAG, caster, details } from "@/test/fixtures";
 import { catalogFromFiles } from "@/lib/catalog/data";
 import { indexCatalog, type CharacterChoices } from "@/lib/engine/character";
@@ -66,17 +66,60 @@ afterAll(async () => {
 /** O estado que a ficha mostra (o que o cliente manda nas ações que gastam foco, fadiga ou ações do turno). */
 const sheetSeen = async (id: string) => seenOf((await getCharacter(id, player))!);
 
-describe("duas chamadas juntas: só uma vale", () => {
+describe("guarda das gravações (updateIfUnchanged)", () => {
+  // É o que faz só uma de duas chamadas cruzadas valer: as duas leram o mesmo valor, a primeira grava, e a segunda
+  // compara com o valor que leu, que já não está lá. Testado direto, sem depender de as duas se cruzarem.
+  it("gravar com o valor lido antigo é recusado, e nada muda", async () => {
+    const id = await newCharacter();
+    const stale = (await read(id)).state;
+    expect((await updateCharacterState(id, player, { marks: m(1) })).ok).toBe(true);
+    const now = (await read(id)).state;
+    expect(await updateIfUnchanged(characters, { column: characters.id, value: id }, [[characters.state, stale]], { state: { marks: m(2) } })).toBe(false);
+    expect((await read(id)).state).toEqual(now);
+    expect(await updateIfUnchanged(characters, { column: characters.id, value: id }, [[characters.state, now]], { state: { marks: m(2) } })).toBe(true);
+  });
+});
+
+describe("valores absolutos: em sequência, vale o último (a tela manda o valor inteiro)", () => {
   it("marcas de dano (updateCharacterState)", async () => {
     const id = await newCharacter();
-    const r = await Promise.all([updateCharacterState(id, player, { marks: m(1) }), updateCharacterState(id, player, { marks: m(2) })]);
-    expect(oks(r)).toBe(1);
-    expect(r.map(errorOf)).toContain(CHANGED_MEANWHILE);
-    const winner = r.findIndex((x) => x.ok) === 0 ? 1 : 2;
-    expect((await read(id)).state).toMatchObject({ marks: m(winner) });
+    expect((await updateCharacterState(id, player, { marks: m(1) })).ok).toBe(true);
+    expect((await updateCharacterState(id, player, { marks: m(2) })).ok).toBe(true);
+    expect((await read(id)).state).toMatchObject({ marks: m(2) });
   });
 
-  it("conjurar (saveState): o custo sai uma vez só", async () => {
+  it("dinheiro pela ficha (editInventory) e pelo Mestre (setMoney)", async () => {
+    const id = await newCharacter();
+    expect((await editInventory(id, player, { type: "money", money: 10 })).ok).toBe(true);
+    expect((await editInventory(id, player, { type: "money", money: 20 })).ok).toBe(true);
+    expect((await read(id)).money).toBe(20);
+    expect((await setMoney(id, master, 50)).ok).toBe(true);
+    expect((await setMoney(id, master, 60)).ok).toBe(true);
+    expect((await read(id)).money).toBe(60);
+  });
+});
+
+describe("acréscimos: em sequência, cada chamada acrescenta (aceito: a tela fecha o formulário ao salvar)", () => {
+  it("notas", async () => {
+    const id = await newCharacter();
+    expect((await createCharacterNote(id, player, { title: "A", content: "a" })).ok).toBe(true);
+    expect((await createCharacterNote(id, player, { title: "B", content: "b" })).ok).toBe(true);
+    expect((await read(id)).notes.map((n) => n.title)).toEqual(["B", "A"]);
+  });
+
+  it("inventário (item da Lista de Preços)", async () => {
+    const id = await newCharacter();
+    const item = catalogFromFiles.equipment[0]!.slug;
+    const op = { type: "add-catalog", id: item, qty: 1 };
+    expect((await editInventory(id, player, op)).ok).toBe(true);
+    expect((await editInventory(id, player, op)).ok).toBe(true);
+    expect((await read(id)).inventory).toEqual([{ id: item, qty: 2 }]);
+  });
+});
+
+describe("duas chamadas juntas: só uma vale (em qualquer ordem: o próprio dado recusa a segunda)", () => {
+
+  it("conjurar com o mesmo estado visto: o custo sai uma vez só", async () => {
     const id = await newCharacter();
     const viewed = await sheetSeen(id);
     const r = await Promise.all([castSpell(id, player, "acender-fogo", viewed), castSpell(id, player, "acender-fogo", viewed)]);
@@ -85,34 +128,6 @@ describe("duas chamadas juntas: só uma vale", () => {
     const magic = ((await read(id)).state as { magic: { focus: number; fatigue: number } }).magic;
     const arc = 3; // feiticeiro: ARC 2 + 1 ponto
     expect(magic.focus === arc - cost || magic.fatigue === cost).toBe(true);
-  });
-
-  it("notas", async () => {
-    const id = await newCharacter();
-    const r = await Promise.all([
-      createCharacterNote(id, player, { title: "A", content: "a" }),
-      createCharacterNote(id, player, { title: "B", content: "b" }),
-    ]);
-    expect(oks(r)).toBe(1);
-    expect((await read(id)).notes).toHaveLength(1);
-  });
-
-  it("inventário (item da Lista de Preços)", async () => {
-    const id = await newCharacter();
-    const item = catalogFromFiles.equipment[0]!.slug;
-    const op = { type: "add-catalog", id: item, qty: 1 };
-    const r = await Promise.all([editInventory(id, player, op), editInventory(id, player, op)]);
-    expect(oks(r)).toBe(1);
-    expect((await read(id)).inventory).toEqual([{ id: item, qty: 1 }]);
-  });
-
-  it("dinheiro pela ficha (editInventory) e pelo Mestre (setMoney)", async () => {
-    const id = await newCharacter();
-    const a = await Promise.all([editInventory(id, player, { type: "money", money: 10 }), editInventory(id, player, { type: "money", money: 20 })]);
-    expect(oks(a)).toBe(1);
-    const b = await Promise.all([setMoney(id, master, 50), setMoney(id, master, 60)]);
-    expect(oks(b)).toBe(1);
-    expect([50, 60]).toContain((await read(id)).money);
   });
 
   it("progressão (chooseAdvance)", async () => {
