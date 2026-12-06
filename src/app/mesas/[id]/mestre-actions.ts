@@ -4,6 +4,17 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { mesaIdSchema } from "@/lib/mesas/schemas";
 import { giveXp, listXp, type XpCharacter } from "@/lib/mesas/xp";
+import {
+  addCreatures,
+  bestiary,
+  creatureSheet,
+  listCreatures,
+  removeCreature,
+  setCreatureDamage,
+  setCreatureHidden,
+  type CreatureListItem,
+  type CreatureSheet,
+} from "@/lib/mesas/creatures";
 
 export async function listXpAction(tableId: string): Promise<XpCharacter[] | null> {
   const user = await requireUser();
@@ -23,3 +34,59 @@ export async function giveXpAction(tableId: string, awards: unknown): Promise<{ 
   return (await giveXp(table.data, user.id, parsed.data)) ? { ok: true } : { ok: false, message: "Só o Mestre dá XP." };
 }
 
+
+// ---------- criaturas (Bestiário): tudo só do Mestre; o servidor confere de novo em src/lib/mesas/creatures.ts ----------
+
+const instanceIdSchema = z.uuid();
+const creatureSlugSchema = z.string().regex(/^[a-z0-9-]{1,80}$/);
+const invalid = { ok: false as const, error: "Pedido inválido." };
+
+export async function bestiaryAction(tableId: string) {
+  const user = await requireUser();
+  const parsed = mesaIdSchema.safeParse(tableId);
+  return parsed.success ? bestiary(parsed.data, user.id) : null;
+}
+
+export async function listCreaturesAction(tableId: string): Promise<CreatureListItem[] | null> {
+  const user = await requireUser();
+  const parsed = mesaIdSchema.safeParse(tableId);
+  return parsed.success ? listCreatures(parsed.data, user.id) : null;
+}
+
+export async function addCreaturesAction(tableId: string, slug: string, qty: number) {
+  const user = await requireUser();
+  const p = z.object({ tableId: mesaIdSchema, slug: creatureSlugSchema, qty: z.number().int().min(1).max(10) }).safeParse({ tableId, slug, qty });
+  if (!p.success) return invalid;
+  const r = await addCreatures(p.data.tableId, user.id, p.data.slug, p.data.qty);
+  return r.ok ? { ok: true as const } : r;
+}
+
+export async function creatureSheetAction(instanceId: string): Promise<CreatureSheet | null> {
+  const user = await requireUser();
+  const parsed = instanceIdSchema.safeParse(instanceId);
+  return parsed.success ? creatureSheet(parsed.data, user.id) : null;
+}
+
+export async function setCreatureHiddenAction(instanceId: string, hidden: boolean) {
+  const user = await requireUser();
+  const p = z.object({ id: instanceIdSchema, hidden: z.boolean() }).safeParse({ id: instanceId, hidden });
+  return p.success ? setCreatureHidden(p.data.id, user.id, p.data.hidden) : invalid;
+}
+
+/** Dano marcado pelo Mestre: `damage` (vitalidade simples) ou `marks` (espiral); valor absoluto. */
+export async function setCreatureDamageAction(instanceId: string, input: { damage?: number; marks?: number[] }) {
+  const user = await requireUser();
+  const p = z
+    .object({
+      id: instanceIdSchema,
+      input: z.object({ damage: z.number().int().min(0).max(100).optional(), marks: z.array(z.number().int().min(0).max(10)).length(6).optional() }),
+    })
+    .safeParse({ id: instanceId, input });
+  return p.success ? setCreatureDamage(p.data.id, user.id, p.data.input) : invalid;
+}
+
+export async function removeCreatureAction(instanceId: string) {
+  const user = await requireUser();
+  const parsed = instanceIdSchema.safeParse(instanceId);
+  return parsed.success ? removeCreature(parsed.data, user.id) : invalid;
+}

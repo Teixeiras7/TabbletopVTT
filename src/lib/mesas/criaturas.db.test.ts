@@ -8,7 +8,7 @@ import { TAG } from "@/test/fixtures";
 import { createTestUser, deleteTestUsers } from "@/test/users";
 import { LIMITS } from "./limits";
 import { createTable, leaveTable } from "./queries";
-import { addCreatures, creatureSheet, listCreatures, removeCreature, setCreatureDamage, setCreatureHidden } from "./creatures";
+import { addCreatures, bestiary, creatureSheet, listCreatures, removeCreature, setCreatureDamage, setCreatureHidden } from "./creatures";
 import { placeCreatureToken, placeToken, removeCreatureToken, sceneView } from "./tokens";
 
 let master = "";
@@ -109,6 +109,17 @@ describe("estado de cada instância", () => {
     expect(sheet.label).toMatch(/^Filho do Porco Xamã #\d+$/);
     expect(sheet.creature).toMatchObject({ slug: "filho-do-porco-xama", arc: { value: 4 }, vitality: { type: "espiral" } });
     expect(sheet.creature.loot.length).toBeGreaterThan(0);
+    expect(sheet.spells.map((x) => x.name)).toEqual(["Lâmina Guiada", "Rajada Mística"]); // nome e texto vêm do catálogo de magias
+    expect(sheet.spells[0]).toMatchObject({ cost: 1, range: "6" });
+    expect(sheet.spells[0]!.text.length).toBeGreaterThan(0);
+  });
+
+  it("Bestiário para escolher: as 17 criaturas, só para o Mestre", async () => {
+    const list = (await bestiary(tableId, master))!;
+    expect(list).toHaveLength(17);
+    expect(list.find((x) => x.slug === "thrullg")).toEqual({ slug: "thrullg", name: "Thrullg", pe: 11, sourcePage: 335 });
+    expect(await bestiary(tableId, player)).toBeNull();
+    expect(await bestiary(tableId, otherMaster)).toBeNull();
   });
 
   it("apagar", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Award, Skull, Swords } from "lucide-react";
+import { Award, Swords } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import type { XpCharacter } from "@/lib/mesas/xp";
 import { cn } from "@/lib/utils";
 import { giveXpAction, listXpAction } from "./mestre-actions";
 import { combatAction } from "./actions";
+import { CreaturesSection } from "./creatures-panel";
 
 /** Prêmios de XP do livro (p. 151), dados no fim de cada sessão. */
 const AWARDS = [
@@ -23,7 +24,7 @@ const AWARDS = [
 ] as const;
 const STORY_NOTE = "conclusão de uma história principal, conforme o tamanho e a dificuldade (+1 a +3)";
 
-/** Aba do Mestre: XP e, quando a ficha estiver estável, o Bestiário. */
+/** Aba do Mestre: combate, XP e as criaturas do Bestiário. */
 export function MestrePanel({
   tableId,
   sceneId,
@@ -62,9 +63,9 @@ export function MestrePanel({
       <Button type="button" variant="outline" className="w-full justify-start" onClick={() => setOpen(true)}>
         <Award className="size-4" /> XP
       </Button>
-      <Button type="button" variant="outline" className="w-full justify-start" disabled title="Depende da ficha estar pronta">
-        <Skull className="size-4" /> Bestiário <span className="ml-auto text-xs">em breve</span>
-      </Button>
+      <div className="border-t border-border pt-3">
+        <CreaturesSection tableId={tableId} />
+      </div>
       {open && <XpDialog tableId={tableId} onClose={() => setOpen(false)} onGiven={onCharactersChanged} />}
     </div>
   );
