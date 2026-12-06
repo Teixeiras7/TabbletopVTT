@@ -1,0 +1,117 @@
+import "server-only";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { creatureInstances, gameTables } from "@/lib/db/schema";
+import { getCreatures } from "@/lib/catalog/db";
+import type { CreatureEntry } from "@/lib/catalog/schemas";
+import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
+import { creatureDamage, creatureLabel, type CreatureState } from "@/lib/engine/creature";
+import { limitMessage } from "./limits";
+
+// Criaturas do Bestiário na mesa (fatia 1b). Tudo só para o Mestre: o jogador não lista, não vê a ficha, não revela,
+// não ajusta e não apaga. Nada daqui vai para o chat (revelaria uma criatura oculta).
+
+type Result = { ok: true } | { ok: false; error: string };
+const MASTER_ONLY = { ok: false as const, error: "Só o Mestre mexe nas criaturas." };
+const OUT_OF_CATALOG = { ok: false as const, error: "Esta criatura não está mais no Bestiário." };
+
+export type CreatureListItem = { id: string; creatureId: string; label: string; hidden: boolean; state: CreatureState };
+
+const isMasterOf = async (tableId: string, userId: string) =>
+  (await db.select({ id: gameTables.id }).from(gameTables).where(and(eq(gameTables.id, tableId), eq(gameTables.ownerId, userId))).limit(1)).length > 0;
+
+/** A instância, se o usuário é o Mestre da mesa dela; senão null (inexistente e alheia dão o mesmo). */
+async function ownInstance(id: string, userId: string) {
+  const [row] = await db
+    .select({ id: creatureInstances.id, creatureId: creatureInstances.creatureId, number: creatureInstances.number, hidden: creatureInstances.hidden, state: creatureInstances.state })
+    .from(creatureInstances)
+    .innerJoin(gameTables, eq(gameTables.id, creatureInstances.tableId))
+    .where(and(eq(creatureInstances.id, id), eq(gameTables.ownerId, userId)))
+    .limit(1);
+  return row ?? null;
+}
+
+const labelOf = (catalog: Map<string, CreatureEntry>, creatureId: string, n: number) =>
+  creatureLabel(catalog.get(creatureId)?.name ?? `${creatureId} (fora do Bestiário)`, n);
+
+/**
+ * Coloca `qty` (1 a 10) instâncias da criatura na mesa, ocultas, numeradas depois da maior que já existe dessa criatura
+ * ("Thrullg #3" depois de apagar o #1 continua #3: o número nunca repete o de outra). Teto por mesa no banco.
+ */
+export async function addCreatures(tableId: string, userId: string, slug: string, qty: number): Promise<{ ok: true; ids: string[] } | { ok: false; error: string }> {
+  if (!Number.isInteger(qty) || qty < 1 || qty > 10) return { ok: false, error: "Adicione de 1 a 10 de cada vez." };
+  if (!(await isMasterOf(tableId, userId))) return MASTER_ONLY;
+  if (!(await getCreatures()).has(slug)) return { ok: false, error: "Criatura fora do Bestiário." };
+  try {
+    const rows = await db.execute<{ id: string }>(sql`
+      insert into ${creatureInstances} (mesa_id, criatura_id, numero)
+      select ${tableId}, ${slug}, coalesce((select max(numero) from ${creatureInstances} where mesa_id = ${tableId} and criatura_id = ${slug}), 0) + g
+      from generate_series(1, ${qty}::int) g
+      returning id`);
+    return { ok: true, ids: rows.map((r) => r.id) };
+  } catch (error) {
+    const limit = limitMessage(error);
+    if (limit) return { ok: false, error: limit };
+    if (codeOf(error) === "23505") return { ok: false, error: CHANGED_MEANWHILE }; // dois "Adicionar" juntos
+    throw error;
+  }
+}
+
+function codeOf(error: unknown) {
+  for (let e = error as { code?: string; cause?: unknown } | null; e; e = e.cause as typeof e) if (e.code) return e.code;
+  return null;
+}
+
+/** As criaturas da mesa, para o Mestre (null para qualquer outro). */
+export async function listCreatures(tableId: string, userId: string): Promise<CreatureListItem[] | null> {
+  if (!(await isMasterOf(tableId, userId))) return null;
+  const [rows, catalog] = await Promise.all([
+    db
+      .select({ id: creatureInstances.id, creatureId: creatureInstances.creatureId, number: creatureInstances.number, hidden: creatureInstances.hidden, state: creatureInstances.state })
+      .from(creatureInstances)
+      .where(eq(creatureInstances.tableId, tableId))
+      .orderBy(asc(creatureInstances.createdAt), asc(creatureInstances.number)),
+    getCreatures(),
+  ]);
+  return rows.map((r) => ({ id: r.id, creatureId: r.creatureId, label: labelOf(catalog, r.creatureId, r.number), hidden: r.hidden, state: r.state }));
+}
+
+/** Ficha completa (catálogo + estado da instância), só para o Mestre. */
+export async function creatureSheet(id: string, userId: string) {
+  const row = await ownInstance(id, userId);
+  if (!row) return null;
+  const creature = (await getCreatures()).get(row.creatureId);
+  if (!creature) return null;
+  return { id: row.id, label: creatureLabel(creature.name, row.number), hidden: row.hidden, state: row.state, creature };
+}
+
+/** Revelar (todos da mesa passam a ver o token) ou ocultar de novo. */
+export async function setCreatureHidden(id: string, userId: string, hidden: boolean): Promise<Result> {
+  if (!(await ownInstance(id, userId))) return MASTER_ONLY;
+  await db.update(creatureInstances).set({ hidden }).where(eq(creatureInstances.id, id));
+  return { ok: true };
+}
+
+/**
+ * Dano marcado pelo Mestre (valor absoluto: vale o último), limitado pela vitalidade do livro. Grava só a parte de
+ * dano no mesmo comando (`estado` - dano || novo): as ações do turno não são tocadas.
+ */
+export async function setCreatureDamage(id: string, userId: string, input: { damage?: number; marks?: number[] }): Promise<Result> {
+  const row = await ownInstance(id, userId);
+  if (!row) return MASTER_ONLY;
+  const creature = (await getCreatures()).get(row.creatureId);
+  if (!creature) return OUT_OF_CATALOG;
+  const { state } = creatureDamage(creature.vitality, input);
+  await db
+    .update(creatureInstances)
+    .set({ state: sql`(${creatureInstances.state} - 'damage' - 'marks') || ${JSON.stringify(state)}::jsonb` })
+    .where(eq(creatureInstances.id, id));
+  return { ok: true };
+}
+
+/** Tira a criatura da mesa (e do mapa, pela cascata). */
+export async function removeCreature(id: string, userId: string): Promise<Result> {
+  if (!(await ownInstance(id, userId))) return MASTER_ONLY;
+  await db.delete(creatureInstances).where(eq(creatureInstances.id, id));
+  return { ok: true };
+}

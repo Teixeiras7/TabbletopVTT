@@ -6,6 +6,7 @@ export const LIMITS = {
   notesPerCharacter: 30,
   textItemsPerCharacter: 50,
   infosPerTable: 100,
+  creaturesPerTable: 50,
 } as const;
 
 /** Mensagem do teto vinda do banco (erro TE001 das triggers da 0032), ou null se o erro é outro. */

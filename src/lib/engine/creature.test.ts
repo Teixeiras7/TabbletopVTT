@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { creatureDamage, creatureLabel } from "./creature";
+
+describe("instância de criatura (Bestiário)", () => {
+  it("nome: o do catálogo com o número da instância", () => {
+    expect(creatureLabel("Thrullg", 2)).toBe("Thrullg #2");
+  });
+
+  it("vitalidade simples: dano entre 0 e o valor; debilitado ao chegar no valor", () => {
+    const v = { type: "valor", value: 6 } as const;
+    expect(creatureDamage(v, { damage: 9 })).toEqual({ state: { damage: 6 }, debilitated: true });
+    expect(creatureDamage(v, { damage: -2 })).toEqual({ state: { damage: 0 }, debilitated: false });
+    expect(creatureDamage(v, { marks: [1, 1, 1, 1, 1, 1] }).state).toEqual({ damage: 0 }); // marcas não valem aqui
+  });
+
+  it("espiral vital: marcas por ramo, limitadas ao ramo (mesma divisão dos personagens)", () => {
+    const v = { type: "espiral", FIS: 7, AGI: 5, INT: 3 } as const; // ramos 4/3, 3/2, 2/1
+    expect(creatureDamage(v, { marks: [9, 9, 9, 9, 9, 9] })).toEqual({ state: { marks: [4, 3, 3, 2, 2, 1] }, debilitated: true });
+    expect(creatureDamage(v, { marks: [1, 0, 0, 0, 0, 0] })).toEqual({ state: { marks: [1, 0, 0, 0, 0, 0] }, debilitated: false });
+    expect(creatureDamage(v, { damage: 3 }).state).toEqual({ marks: [0, 0, 0, 0, 0, 0] }); // dano simples não vale aqui
+  });
+});

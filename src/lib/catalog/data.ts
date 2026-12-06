@@ -13,10 +13,12 @@ import connectionsJson from "../../../data/catalog/connections.json";
 import actionsJson from "../../../data/catalog/actions.json";
 import progressionJson from "../../../data/catalog/progression.json";
 import equipmentJson from "../../../data/catalog/equipment.json";
+import creaturesJson from "../../../data/catalog/creatures.json";
 import {
   abilitySchema,
   actionSchema,
   archetypeSchema,
+  bestiarySchema,
   careerSchema,
   connectionSchema,
   equipmentSchema,
@@ -41,3 +43,6 @@ export const catalogFromFiles: Catalog = {
   progression: progressionSchema.parse(progressionJson),
   equipment: z.array(equipmentSchema).parse(equipmentJson),
 };
+
+/** Bestiário (fora do `Catalog`: só o Mestre usa, e só pela aba Mestre). */
+export const creaturesFromFiles = bestiarySchema.parse(creaturesJson);

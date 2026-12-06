@@ -15,23 +15,42 @@ if (!process.env.DIRECT_URL) throw new Error("DIRECT_URL não definida (.env.loc
 
 const client = postgres(process.env.DIRECT_URL, { prepare: false, max: 1 });
 const read = (file: string) => JSON.parse(readFileSync(`data/catalog/${file}`, "utf8"));
-type Book = { spells: Record<string, string>; abilities: Record<string, string>; equipment: Record<string, unknown> };
+type CreatureTexts = { abilities: Record<string, string>; families: Record<string, { loot?: string; knowledge?: string }> };
+type Book = { spells: Record<string, string>; abilities: Record<string, string>; equipment: Record<string, unknown>; creatures?: CreatureTexts };
 const BOOK = "manual/textos-livro.json";
 const fromDb = async (): Promise<Book> => {
   const db = drizzle(client);
-  const [spells, abilities, equipment] = await Promise.all([
+  const [spells, abilities, equipment, creatures] = await Promise.all([
     db.select({ slug: s.spells.slug, text: s.spells.text }).from(s.spells),
     db.select({ slug: s.abilities.slug, text: s.abilities.text }).from(s.abilities),
     db.select({ slug: s.equipment.slug, details: s.equipment.details }).from(s.equipment),
+    db.select({ sheet: s.creatures.sheet }).from(s.creatures),
   ]);
   return {
     spells: Object.fromEntries(spells.map((r) => [r.slug, r.text])),
     abilities: Object.fromEntries(abilities.map((r) => [r.slug, r.text])),
     equipment: Object.fromEntries(equipment.filter((r) => r.details).map((r) => [r.slug, r.details])),
+    creatures: {
+      abilities: Object.fromEntries(creatures.flatMap((r) => r.sheet.abilities.map((a) => [a.slug, a.text]))),
+      families: Object.fromEntries(creatures.map((r) => [r.sheet.family, { loot: r.sheet.loot, knowledge: r.sheet.knowledge }])),
+    },
   };
 };
 const book: Book = existsSync(BOOK) ? JSON.parse(readFileSync(BOOK, "utf8")) : await fromDb();
 const withText = (rows: { slug: string; text: string }[], texts: Record<string, string>) => rows.map((r) => ({ ...r, text: texts[r.slug] ?? r.text }));
+// Bestiário: a ficha de cada criatura com Espólios e Conhecimento da família; textos do livro quando houver.
+const bestiary = read("creatures.json") as { families: { slug: string; loot: string; knowledge: string }[]; creatures: { slug: string; name: string; family: string; sourcePage: number; pe: number; abilities: { slug: string; name: string; text: string }[] }[] };
+const ct = book.creatures ?? { abilities: {}, families: {} };
+const creatureRows = bestiary.creatures.map((c) => {
+  const f = bestiary.families.find((x) => x.slug === c.family)!;
+  const sheet = {
+    ...c,
+    abilities: withText(c.abilities, ct.abilities),
+    loot: ct.families[c.family]?.loot ?? f.loot,
+    knowledge: ct.families[c.family]?.knowledge ?? f.knowledge,
+  };
+  return { slug: c.slug, name: c.name, sourcePage: c.sourcePage, pe: c.pe, sheet };
+});
 const tables = [
   [s.races, read("races.json")],
   [s.archetypes, read("archetypes.json")],
@@ -44,6 +63,7 @@ const tables = [
   [s.actions, read("actions.json")],
   [s.progression, [{ id: "padrao", ...read("progression.json") }]],
   [s.equipment, read("equipment.json").map((e: { slug: string }) => ({ ...e, details: book.equipment[e.slug] ?? null }))],
+  [s.creatures, creatureRows],
 ] as const;
 
 try {

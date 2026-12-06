@@ -1,0 +1,403 @@
+{
+  "families": [
+    {
+      "slug": "mawg-escavador",
+      "name": "Mawg-escavador",
+      "loot": "Moedas ou joias pequenas podem estar no estômago ou na toca. As glândulas renais valem para alquimistas; removê-las pede teste de Alquimia ou Medicina, número-alvo 10.",
+      "knowledge": "Farejam a presa de longe e chamam o grupo com um grito. As glândulas renais entram em compostos alquímicos."
+    },
+    {
+      "slug": "dregg",
+      "name": "Dregg",
+      "loot": "Levam tudo de valor que conseguem carregar; o tesouro grande fica no covil.",
+      "knowledge": "Têm aversão intensa à luz e odeiam a todos. A dor os deixa mais fortes."
+    },
+    {
+      "slug": "filho-do-porco",
+      "name": "Filho do porco",
+      "loot": "Além das armas, uma ou duas bugigangas de troféu, quase sempre de pouco valor; algumas podem ser placas rúnicas ou itens úteis.",
+      "knowledge": "Não desperdiçam nada: carne (crua ou cozida) ou máquinas quebradas podem distraí-los."
+    },
+    {
+      "slug": "humano",
+      "name": "Humano",
+      "loot": "Armas, armadura e talvez algum ouro; no esconderijo da gangue pode haver mais.",
+      "knowledge": "Depende de como o Mestre usa o antagonista (afiliação a gangues e detalhes parecidos)."
+    },
+    {
+      "slug": "servo",
+      "name": "Servo",
+      "loot": "Nenhum: o necromante já levou o que tinha valor.",
+      "knowledge": "Servos na área costumam indicar um necromante por perto."
+    },
+    {
+      "slug": "thrullg",
+      "name": "Thrullg",
+      "loot": "O covil tem sucata de itens mekânicos drenados, danificados além do conserto.",
+      "knowledge": "A sensibilidade à magia parece estar nos tentáculos da boca, valiosos para alquimistas; alguns fluidos deles podem inibir magia ou mekânica."
+    }
+  ],
+  "creatures": [
+    {
+      "slug": "mawg-escavador",
+      "name": "Mawg-escavador",
+      "family": "mawg-escavador",
+      "sourcePage": 329,
+      "pe": 2,
+      "base": "pequena",
+      "stats": { "VEL": 6, "FOR": 4, "ACO": 4, "ADI": null, "DEF": 13, "ARM": 10, "VON": 5, "INIC": 14, "DET": 7, "ESG": 3 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 4 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [{ "name": "Mordida", "mode": "melee", "pod": 4, "podPlusFor": 8, "reach": false, "count": 1 }],
+      "spells": [],
+      "abilities": [
+        { "slug": "gangue", "name": "Gangue", "text": "Ataque corpo-a-corpo contra inimigo no alcance corpo-a-corpo de um aliado: +1 no ataque e no dano corpo-a-corpo; +2 se esse aliado também tiver Gangue." }
+      ]
+    },
+    {
+      "slug": "mawg-escavador-alfa",
+      "name": "Mawg-escavador Alfa",
+      "family": "mawg-escavador",
+      "sourcePage": 329,
+      "pe": 4,
+      "base": "pequena",
+      "stats": { "VEL": 6, "FOR": 6, "ACO": 5, "ADI": null, "DEF": 13, "ARM": 12, "VON": 7, "INIC": 14, "DET": 7, "ESG": 3 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 6 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [{ "name": "Mordida", "mode": "melee", "pod": 4, "podPlusFor": 10, "reach": false, "count": 2 }],
+      "spells": [],
+      "abilities": [
+        { "slug": "gangue", "name": "Gangue", "text": "Ataque corpo-a-corpo contra inimigo no alcance corpo-a-corpo de um aliado: +1 no ataque e no dano corpo-a-corpo; +2 se esse aliado também tiver Gangue." }
+      ]
+    },
+    {
+      "slug": "dregg-saqueador",
+      "name": "Dregg Saqueador",
+      "family": "dregg",
+      "sourcePage": 329,
+      "pe": 4,
+      "base": "pequena",
+      "stats": { "VEL": 6, "FOR": 6, "ACO": 5, "ADI": 5, "DEF": 12, "ARM": 12, "VON": 6, "INIC": 10, "DET": 4, "ESG": 6 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 6 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [{ "name": "Lâmina no Braço", "mode": "melee", "pod": 3, "podPlusFor": 9, "reach": false, "count": 1 }],
+      "spells": [],
+      "abilities": [
+        { "slug": "durao", "name": "Durão", "text": "Ao ficar incapacitado, rola 1d6: com 5 ou 6 cura 1 de vitalidade, deixa de estar incapacitado e fica derrubado." },
+        { "slug": "movido-a-dor", "name": "Movido a Dor", "text": "Com 1 ou mais pontos de vitalidade marcados: +2 nos ataques e no dano corpo-a-corpo." },
+        { "slug": "saqueador", "name": "Saqueador", "text": "Ao criar o encontro, rola 1d6: 1-2 sem arma; 3-5 uma arma corpo-a-corpo à escolha; 6 pistola ou fuzil." },
+        { "slug": "sensivel-a-luz", "name": "Sensível à Luz", "text": "Termina o turno na luz brilhante: sofre 1 de dano." },
+        { "slug": "visao-noturna", "name": "Visão Noturna", "text": "Trata escuridão como luz suave, e luz suave como luz brilhante." }
+      ]
+    },
+    {
+      "slug": "dregg-instiga-dor",
+      "name": "Dregg Instiga-Dor",
+      "family": "dregg",
+      "sourcePage": 330,
+      "pe": 7,
+      "base": "pequena",
+      "stats": { "VEL": 6, "FOR": 7, "ACO": 6, "ADI": null, "DEF": 11, "ARM": 15, "VON": 10, "INIC": 14, "DET": 4, "ESG": 4 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 12 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [{ "name": "Lâmina no Braço", "mode": "melee", "pod": 3, "podPlusFor": 10, "reach": false, "count": 2 }],
+      "spells": [],
+      "abilities": [
+        { "slug": "durao", "name": "Durão", "text": "Ao ficar incapacitado, rola 1d6: com 5 ou 6 cura 1 de vitalidade, deixa de estar incapacitado e fica derrubado." },
+        { "slug": "golpe-de-retaliacao", "name": "Golpe de Retaliação", "text": "Atingido por ataque corpo-a-corpo de um inimigo fora do próprio turno: depois do ataque, pode fazer um ataque corpo-a-corpo normal contra ele." },
+        { "slug": "movido-a-dor", "name": "Movido a Dor", "text": "Com 1 ou mais pontos de vitalidade marcados: +2 nos ataques e no dano corpo-a-corpo." },
+        { "slug": "sensivel-a-luz", "name": "Sensível à Luz", "text": "Termina o turno na luz brilhante: sofre 1 de dano." },
+        { "slug": "visao-noturna", "name": "Visão Noturna", "text": "Trata escuridão como luz suave, e luz suave como luz brilhante." }
+      ]
+    },
+    {
+      "slug": "dregg-mestre-do-saque",
+      "name": "Dregg Mestre do Saque",
+      "family": "dregg",
+      "sourcePage": 330,
+      "pe": 7,
+      "base": "pequena",
+      "stats": { "VEL": 6, "FOR": 7, "ACO": 7, "ADI": 6, "DEF": 13, "ARM": 14, "VON": 8, "INIC": 10, "DET": 6, "ESG": 8 },
+      "arc": null,
+      "vitality": { "type": "espiral", "FIS": 8, "AGI": 6, "INT": 3 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [{ "name": "Lâmina no Braço", "mode": "melee", "pod": 3, "podPlusFor": 10, "reach": false, "count": 1 }],
+      "spells": [],
+      "abilities": [
+        { "slug": "durao", "name": "Durão", "text": "Ao ficar incapacitado, rola 1d6: com 5 ou 6 cura 1 de vitalidade, deixa de estar incapacitado e fica derrubado." },
+        { "slug": "movido-a-dor", "name": "Movido a Dor", "text": "Com 1 ou mais pontos de vitalidade marcados: +2 nos ataques e no dano corpo-a-corpo." },
+        { "slug": "sensivel-a-luz", "name": "Sensível à Luz", "text": "Termina o turno na luz brilhante: sofre 1 de dano." },
+        { "slug": "visao-noturna", "name": "Visão Noturna", "text": "Trata escuridão como luz suave, e luz suave como luz brilhante." },
+        { "slug": "mestre-do-saque", "name": "Mestre do Saque", "text": "Ao criar o encontro, rola 1d6: 1 sem arma; 2-4 uma arma corpo-a-corpo à escolha; 5-6 pistola ou fuzil." }
+      ]
+    },
+    {
+      "slug": "filho-do-porco-bandoleiro",
+      "name": "Filho do Porco Bandoleiro",
+      "family": "filho-do-porco",
+      "sourcePage": 331,
+      "pe": 4,
+      "base": "pequena",
+      "stats": { "VEL": 5, "FOR": 6, "ACO": 6, "ADI": 5, "DEF": 12, "ARM": 14, "VON": 7, "INIC": 10, "DET": 3, "ESG": 3 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 6 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [
+        { "name": "Clava Cravejada", "mode": "melee", "pod": 4, "podPlusFor": 10, "reach": false, "count": 1 },
+        { "name": "Fuzil Militar", "mode": "ranged", "pod": 11, "range": 10, "aoe": null, "count": 1 }
+      ],
+      "spells": [],
+      "abilities": [
+        { "slug": "entrincheirar-se", "name": "Entrincheirar-se", "text": "Com uma pá, ação rápida para cavar trincheira: até se mover, ser deslocado, ficar deitado ou entrar em combate, tem cobertura, não sofre dano de explosão e não tem a linha de visão bloqueada. Não usa no turno em que correu." }
+      ]
+    },
+    {
+      "slug": "filho-do-porco-acougueiro",
+      "name": "Filho do Porco Açougueiro",
+      "family": "filho-do-porco",
+      "sourcePage": 331,
+      "pe": 6,
+      "base": "pequena",
+      "stats": { "VEL": 5, "FOR": 7, "ACO": 6, "ADI": 4, "DEF": 12, "ARM": 15, "VON": 7, "INIC": 10, "DET": 3, "ESG": 3 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 6 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [
+        { "name": "Machete de Haste", "mode": "melee", "pod": 4, "podPlusFor": 8, "reach": true, "count": 1, "note": "Investida Poderosa: +2 nos ataques de investida com esta arma." }
+      ],
+      "spells": [],
+      "abilities": [
+        { "slug": "arrematador", "name": "Arrematador", "text": "Um dado adicional nas jogadas de dano contra alvos que já sofreram dano." },
+        { "slug": "durao", "name": "Durão", "text": "Ao ficar incapacitado, rola 1d6: com 5 ou 6 cura 1 de vitalidade, deixa de estar incapacitado e fica derrubado." }
+      ],
+      "doubts": ["P+F impresso 8, mas POD 4 + FOR 7 = 11. Vale o número impresso (a confirmar)."]
+    },
+    {
+      "slug": "filho-do-porco-xama",
+      "name": "Filho do Porco Xamã",
+      "family": "filho-do-porco",
+      "sourcePage": 331,
+      "pe": 7,
+      "base": "pequena",
+      "stats": { "VEL": 5, "FOR": 6, "ACO": 5, "ADI": 4, "DEF": 13, "ARM": 14, "VON": 10, "INIC": 12, "DET": 5, "ESG": 5 },
+      "arc": { "value": 4, "tradition": "tecelao" },
+      "vitality": { "type": "espiral", "FIS": 6, "AGI": 5, "INT": 4 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [{ "name": "Cajado de Batalha", "mode": "melee", "pod": 4, "podPlusFor": 10, "reach": true, "count": 1 }],
+      "spells": [
+        { "spell": "lamina-guiada", "cost": 1, "range": "6", "area": "—", "pod": null, "sustainable": false, "offensive": false },
+        { "spell": "rajada-mistica", "cost": 3, "range": "10", "area": "3", "pod": 13, "sustainable": false, "offensive": true }
+      ],
+      "abilities": []
+    },
+    {
+      "slug": "filho-do-porco-senhor-da-guerra",
+      "name": "Filho do Porco Senhor da Guerra",
+      "family": "filho-do-porco",
+      "sourcePage": 332,
+      "pe": 8,
+      "base": "pequena",
+      "stats": { "VEL": 5, "FOR": 6, "ACO": 6, "ADI": 5, "DEF": 12, "ARM": 14, "VON": 7, "INIC": 10, "DET": 3, "ESG": 3 },
+      "arc": null,
+      "vitality": { "type": "espiral", "FIS": 7, "AGI": 5, "INT": 3 },
+      "commandRange": 6,
+      "skills": [],
+      "weapons": [
+        { "name": "Espada Larga", "mode": "melee", "pod": 6, "podPlusFor": 12, "reach": true, "count": 1 },
+        { "name": "Bacamarte", "mode": "ranged", "pod": 12, "range": 8, "aoe": null, "count": 1 }
+      ],
+      "spells": [],
+      "abilities": [
+        { "slug": "entrincheirar-se", "name": "Entrincheirar-se", "text": "Com uma pá, ação rápida para cavar trincheira: até se mover, ser deslocado, ficar deitado ou entrar em combate, tem cobertura, não sofre dano de explosão e não tem a linha de visão bloqueada. Não usa no turno em que correu." },
+        { "slug": "pontos-de-facanha", "name": "Pontos de Façanha", "text": "Começa cada encontro com 1 ponto de façanha e ganha 1 no início de cada turno; no máximo 1 por vez." },
+        { "slug": "plano-de-batalha-suino-selvagem", "name": "Plano de Batalha: Suíno Selvagem", "text": "Uma vez por turno, ação rápida: aliados no alcance de comando podem fazer um ataque à distância na próxima ativação, antes do movimento; depois do movimento, aliados que atacarem só fazem ataques corpo-a-corpo." }
+      ]
+    },
+    {
+      "slug": "humano-ladrao",
+      "name": "Humano Ladrão",
+      "family": "humano",
+      "sourcePage": 332,
+      "pe": 1,
+      "base": "pequena",
+      "stats": { "VEL": 7, "FOR": 3, "ACO": 4, "ADI": 4, "DEF": 14, "ARM": 10, "VON": 8, "INIC": 15, "DET": 6, "ESG": 7 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 5 },
+      "commandRange": null,
+      "skills": [
+        { "name": "Arrombar", "value": 6 },
+        { "name": "Arte da Fuga", "value": 8 },
+        { "name": "Escalar", "value": 7 },
+        { "name": "Punga", "value": 7 }
+      ],
+      "weapons": [{ "name": "Adaga", "mode": "melee", "pod": 1, "podPlusFor": 4, "reach": false, "count": 1 }],
+      "spells": [],
+      "abilities": [
+        { "slug": "escapar", "name": "Escapar", "text": "Quando um ataque inimigo erra: em vez do avanço de 4 m do Esquivo, pode fazer um avanço completo." },
+        { "slug": "esquivo", "name": "Esquivo", "text": "Quando um ataque inimigo erra: depois do ataque, pode avançar até 4 m (2″), se não for atacado durante o avanço; não sofre ataques livres nesse movimento." }
+      ]
+    },
+    {
+      "slug": "humano-capanga",
+      "name": "Humano Capanga",
+      "family": "humano",
+      "sourcePage": 332,
+      "pe": 3,
+      "base": "pequena",
+      "stats": { "VEL": 6, "FOR": 5, "ACO": 5, "ADI": 5, "DEF": 12, "ARM": 12, "VON": 9, "INIC": 12, "DET": 4, "ESG": 5 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 7 },
+      "commandRange": null,
+      "skills": [{ "name": "Intimidar", "value": 5 }],
+      "weapons": [
+        { "name": "Espada", "mode": "melee", "pod": 3, "podPlusFor": 8, "reach": false, "count": 1 },
+        { "name": "Pistola", "mode": "ranged", "pod": 10, "range": 8, "aoe": null, "count": 1 }
+      ],
+      "spells": [],
+      "abilities": [
+        { "slug": "precisao-anatomica", "name": "Precisão Anatômica", "text": "Ataque corpo-a-corpo que acerta um alvo vivo mas cujo dano não supera a ARM: o alvo sofre 1d3 de dano em vez do dano rolado." }
+      ]
+    },
+    {
+      "slug": "humano-guarda",
+      "name": "Humano Guarda",
+      "family": "humano",
+      "sourcePage": 333,
+      "pe": 5,
+      "base": "pequena",
+      "stats": { "VEL": 5, "FOR": 5, "ACO": 6, "ADI": 5, "DEF": 12, "ARM": 14, "VON": 9, "INIC": 12, "DET": 6, "ESG": 3 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 7 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [
+        { "name": "Alabarda", "mode": "melee", "pod": 5, "podPlusFor": 10, "reach": true, "count": 1, "note": "Com as duas mãos: +2 nas jogadas de dano de investida." },
+        { "name": "Pistola", "mode": "ranged", "pod": 10, "range": 8, "aoe": null, "count": 1 }
+      ],
+      "spells": [],
+      "abilities": [
+        { "slug": "preparar-defesa", "name": "Preparar Defesa", "text": "Armado com arma de Alcance: inimigo no arco frontal sofre −2 nas jogadas de investida, ataques de lançar e ataques de impacto contra ele." },
+        { "slug": "soar-o-alarme", "name": "Soar o Alarme", "text": "Uma vez por encontro, ação completa: adiciona um novo guarda ao encontro (o guarda adicionado não soa o alarme)." }
+      ]
+    },
+    {
+      "slug": "humano-arcanista",
+      "name": "Humano Arcanista",
+      "family": "humano",
+      "sourcePage": 333,
+      "pe": 2,
+      "base": "pequena",
+      "stats": { "VEL": 6, "FOR": 3, "ACO": 4, "ADI": 4, "DEF": 13, "ARM": 11, "VON": 10, "INIC": 14, "DET": 5, "ESG": 4 },
+      "arc": { "value": 4, "tradition": "tecelao" },
+      "vitality": { "type": "valor", "value": 4 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [{ "name": "Cajado", "mode": "melee", "pod": 3, "podPlusFor": 6, "reach": true, "count": 1 }],
+      "spells": [
+        { "spell": "aura-de-protecao", "cost": 3, "range": "PROP", "area": "CTRL", "pod": null, "sustainable": true, "offensive": false },
+        { "spell": "raio-arcano", "cost": 2, "range": "12", "area": "—", "pod": 11, "sustainable": false, "offensive": true }
+      ],
+      "abilities": []
+    },
+    {
+      "slug": "humano-granadeiro",
+      "name": "Humano Granadeiro",
+      "family": "humano",
+      "sourcePage": 333,
+      "pe": 5,
+      "base": "pequena",
+      "stats": { "VEL": 6, "FOR": 4, "ACO": 5, "ADI": 5, "DEF": 14, "ARM": 12, "VON": 10, "INIC": 14, "DET": 4, "ESG": 5 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 6 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [
+        { "name": "Espada", "mode": "melee", "pod": 3, "podPlusFor": 7, "reach": false, "count": 1 },
+        { "name": "Granadas", "mode": "ranged", "pod": null, "range": 8, "aoe": 3, "count": 1, "note": "POD conforme a granada: escolher cinco granadas (normais ou alquímicas) ao criar o encontro." }
+      ],
+      "spells": [],
+      "abilities": [
+        { "slug": "armadura-de-couro-do-alquimista", "name": "Armadura de Couro do Alquimista", "text": "+3 de ARM contra dano de explosão, frio, corrosão e fogo." },
+        { "slug": "bandoleira-de-granada", "name": "Bandoleira de Granada", "text": "Saca granadas sem gastar ação rápida." },
+        { "slug": "fogo-no-buraco", "name": "Fogo no Buraco!", "text": "Pode fazer um ataque de granada no início da Fase de Ação, antes de se mover ou atacar normalmente; nesse turno precisa usar o movimento para correr ou fazer avanço completo." },
+        { "slug": "granadeiro", "name": "Granadeiro", "text": "Uma ação rápida a mais por turno, só para puxar o pino de uma granada." }
+      ]
+    },
+    {
+      "slug": "servo-erguido",
+      "name": "Servo Erguido",
+      "family": "servo",
+      "sourcePage": 334,
+      "pe": 2,
+      "base": "pequena",
+      "stats": { "VEL": 5, "FOR": 5, "ACO": 4, "ADI": null, "DEF": 9, "ARM": 11, "VON": 1, "INIC": 7, "DET": 1, "ESG": 5 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 5 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [{ "name": "Garras", "mode": "melee", "pod": 2, "podPlusFor": 7, "reach": false, "count": 1 }],
+      "spells": [],
+      "abilities": [
+        { "slug": "durao", "name": "Durão", "text": "Ao ficar incapacitado, rola 1d6: com 5 ou 6 cura 1 de vitalidade, deixa de estar incapacitado e fica derrubado." },
+        { "slug": "gangue", "name": "Gangue", "text": "Ataque corpo-a-corpo contra inimigo no alcance corpo-a-corpo de um aliado: +1 no ataque e no dano corpo-a-corpo; +2 se esse aliado também tiver Gangue." },
+        { "slug": "morto-vivo", "name": "Morto-vivo", "text": "Não está vivo e nunca foge." }
+      ]
+    },
+    {
+      "slug": "servo-guerreiro",
+      "name": "Servo Guerreiro",
+      "family": "servo",
+      "sourcePage": 334,
+      "pe": 5,
+      "base": "pequena",
+      "stats": { "VEL": 5, "FOR": 6, "ACO": 6, "ADI": null, "DEF": 11, "ARM": 15, "VON": 1, "INIC": 10, "DET": 3, "ESG": 3 },
+      "arc": null,
+      "vitality": { "type": "valor", "value": 10 },
+      "commandRange": null,
+      "skills": [],
+      "weapons": [{ "name": "Espada Larga", "mode": "melee", "pod": 6, "podPlusFor": 13, "reach": true, "count": 1 }],
+      "spells": [],
+      "abilities": [
+        { "slug": "morto-vivo", "name": "Morto-vivo", "text": "Não está vivo e nunca foge." },
+        { "slug": "durao", "name": "Durão", "text": "Ao ficar incapacitado, rola 1d6: com 5 ou 6 cura 1 de vitalidade, deixa de estar incapacitado e fica derrubado." }
+      ],
+      "doubts": ["P+F impresso 13, mas POD 6 + FOR 6 = 12. Vale o número impresso (a confirmar)."]
+    },
+    {
+      "slug": "thrullg",
+      "name": "Thrullg",
+      "family": "thrullg",
+      "sourcePage": 335,
+      "pe": 11,
+      "base": "media",
+      "stats": { "VEL": 6, "FOR": 9, "ACO": 7, "ADI": null, "DEF": 13, "ARM": 16, "VON": 10, "INIC": 14, "DET": 8, "ESG": 6 },
+      "arc": null,
+      "vitality": { "type": "espiral", "FIS": 10, "AGI": 8, "INT": 8 },
+      "commandRange": 7,
+      "skills": [{ "name": "Escalar", "value": 6 }],
+      "weapons": [
+        { "name": "Tentáculos", "mode": "melee", "pod": 4, "podPlusFor": 13, "reach": true, "count": 1 },
+        { "name": "Garras", "mode": "melee", "pod": 3, "podPlusFor": 12, "reach": false, "count": 2 }
+      ],
+      "spells": [],
+      "abilities": [
+        { "slug": "consumo-arcano", "name": "Consumo Arcano", "text": "Quando um inimigo conjura dentro do alcance de comando: depois da conjuração, o inimigo sofre 1d3 de dano e o thrullg recupera 1d3 de vitalidade." },
+        { "slug": "destemido", "name": "Destemido", "text": "Nunca sofre efeitos de medo." },
+        { "slug": "interferencia-arcana", "name": "Interferência Arcana", "text": "Ao atingir alguém com um ataque, as magias em manutenção nele terminam e ele perde os pontos de foco. Gigante-a-vapor atingido sofre Interrupção (perde o foco e não recebe foco nem canaliza magias por uma rodada)." },
+        { "slug": "pulso-de-blecaute", "name": "Pulso de Blecaute", "text": "Ação rápida: dispositivos mekânicos de inimigos na área de comando (ou que entrem nela) ficam desativados enquanto estiverem ali. Não afeta gigantes-a-vapor nem armaduras mekânicas. Dura uma rodada." }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,160 @@
+// Fatia 1b, parte 1: instâncias de criatura do Bestiário, contra o Postgres de verdade (`npm run test:db`).
+// Só o Mestre da mesa cria, vê, revela, ajusta e apaga; cada instância tem estado próprio; teto por mesa.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { creatureInstances, gameTableMembers } from "@/lib/db/schema";
+import { TAG } from "@/test/fixtures";
+import { createTestUser, deleteTestUsers } from "@/test/users";
+import { LIMITS } from "./limits";
+import { createTable, leaveTable } from "./queries";
+import { addCreatures, creatureSheet, listCreatures, removeCreature, setCreatureDamage, setCreatureHidden } from "./creatures";
+
+let master = "";
+let player = "";
+let otherMaster = "";
+let tableId = "";
+
+const newTable = async (owner = master) => (await createTable(owner, { name: `${TAG} criaturas`, description: null })).id;
+const add = async (slug: string, qty = 1, mesa = tableId, user = master) => {
+  const r = await addCreatures(mesa, user, slug, qty);
+  if (!r.ok) throw new Error(r.error);
+  return r.ids;
+};
+const stateOf = async (id: string) =>
+  (await db.select({ state: creatureInstances.state }).from(creatureInstances).where(eq(creatureInstances.id, id)))[0]?.state;
+
+beforeAll(async () => {
+  await deleteTestUsers();
+  master = await createTestUser(`${TAG} Mestre criaturas`);
+  player = await createTestUser(`${TAG} Jogador criaturas`);
+  otherMaster = await createTestUser(`${TAG} Outro Mestre criaturas`);
+  tableId = await newTable();
+  await db.insert(gameTableMembers).values({ tableId, userId: player });
+});
+
+afterAll(async () => {
+  await deleteTestUsers();
+  await (globalThis as unknown as { pg?: { end: () => Promise<void> } }).pg?.end();
+});
+
+describe("criar instâncias", () => {
+  it("só o Mestre cria; numeradas por criatura na mesa; começam ocultas", async () => {
+    expect(await addCreatures(tableId, player, "thrullg", 1)).toMatchObject({ ok: false });
+    const [a, b] = await add("thrullg", 2);
+    const [c] = await add("humano-guarda");
+    const list = (await listCreatures(tableId, master))!;
+    const label = (id: string) => list.find((x) => x.id === id)?.label;
+    expect([label(a!), label(b!), label(c!)]).toEqual(["Thrullg #1", "Thrullg #2", "Humano Guarda #1"]);
+    expect(list.every((x) => x.hidden)).toBe(true);
+    await removeCreature(a!, master);
+    const [d] = await add("thrullg"); // depois de apagar o #1, a contagem continua (não repete o número de outra)
+    expect((await listCreatures(tableId, master))!.find((x) => x.id === d)?.label).toBe("Thrullg #3");
+  });
+
+  it("criatura fora do catálogo e quantidade fora de 1 a 10 são recusadas", async () => {
+    expect(await addCreatures(tableId, master, "dragao", 1)).toMatchObject({ ok: false });
+    expect(await addCreatures(tableId, master, "thrullg", 0)).toMatchObject({ ok: false });
+    expect(await addCreatures(tableId, master, "thrullg", 11)).toMatchObject({ ok: false });
+  });
+
+  it(`teto de ${LIMITS.creaturesPerTable} por mesa, também ao adicionar várias de uma vez`, async () => {
+    const mesa = await newTable();
+    for (let i = 0; i < 4; i++) await add("servo-erguido", 10, mesa);
+    await add("servo-erguido", 9, mesa); // 49
+    const over = await addCreatures(mesa, master, "servo-erguido", 2);
+    expect(over).toMatchObject({ ok: false });
+    expect(!over.ok && over.error).toMatch(/Limite de 50 criaturas/);
+    const [row] = await db.execute<{ n: number }>(sql`select count(*)::int n from criaturas_instancias where mesa_id = ${mesa}`);
+    expect(row!.n).toBe(49);
+    expect((await add("servo-erguido", 1, mesa)).length).toBe(1);
+  });
+});
+
+describe("estado de cada instância", () => {
+  it("instâncias independentes: dano no #1 não muda o #2", async () => {
+    const [a, b] = await add("humano-capanga", 2);
+    expect(await setCreatureDamage(a!, master, { damage: 3 })).toEqual({ ok: true });
+    expect(await stateOf(a!)).toMatchObject({ damage: 3 });
+    expect(await stateOf(b!)).toEqual({});
+  });
+
+  it("dano é limitado pela vitalidade do livro (valor simples ou espiral)", async () => {
+    const [guard] = await add("humano-guarda"); // vitalidade 7
+    await setCreatureDamage(guard!, master, { damage: 99 });
+    expect(await stateOf(guard!)).toMatchObject({ damage: 7 });
+    const [thrullg] = await add("thrullg"); // espiral 10/8/8: ramos 5/5, 4/4, 4/4
+    await setCreatureDamage(thrullg!, master, { marks: [9, 0, 9, 0, 9, 0] });
+    expect(await stateOf(thrullg!)).toMatchObject({ marks: [5, 0, 4, 0, 4, 0] });
+  });
+
+  it("revelar e ocultar", async () => {
+    const [id] = await add("mawg-escavador");
+    expect(await setCreatureHidden(id!, master, false)).toEqual({ ok: true });
+    expect((await listCreatures(tableId, master))!.find((x) => x.id === id)?.hidden).toBe(false);
+    expect(await setCreatureHidden(id!, master, true)).toEqual({ ok: true });
+    expect((await listCreatures(tableId, master))!.find((x) => x.id === id)?.hidden).toBe(true);
+  });
+
+  it("ficha completa: a instância com a ficha do catálogo (texto incluído)", async () => {
+    const [id] = await add("filho-do-porco-xama");
+    const sheet = (await creatureSheet(id!, master))!;
+    expect(sheet.label).toMatch(/^Filho do Porco Xamã #\d+$/);
+    expect(sheet.creature).toMatchObject({ slug: "filho-do-porco-xama", arc: { value: 4 }, vitality: { type: "espiral" } });
+    expect(sheet.creature.loot.length).toBeGreaterThan(0);
+  });
+
+  it("apagar", async () => {
+    const [id] = await add("servo-guerreiro");
+    expect(await removeCreature(id!, master)).toEqual({ ok: true });
+    expect(await stateOf(id!)).toBeUndefined();
+  });
+});
+
+describe("permissões", () => {
+  it("jogador não lista, não vê ficha, não revela, não ajusta, não apaga", async () => {
+    const [id] = await add("thrullg");
+    expect(await listCreatures(tableId, player)).toBeNull();
+    expect(await creatureSheet(id!, player)).toBeNull();
+    expect(await setCreatureHidden(id!, player, false)).toMatchObject({ ok: false });
+    expect(await setCreatureDamage(id!, player, { marks: [1, 0, 0, 0, 0, 0] })).toMatchObject({ ok: false });
+    expect(await removeCreature(id!, player)).toMatchObject({ ok: false });
+    expect(await stateOf(id!)).toEqual({});
+    expect((await listCreatures(tableId, master))!.find((x) => x.id === id)?.hidden).toBe(true);
+  });
+
+  it("o Mestre de outra mesa não mexe nas criaturas desta", async () => {
+    const [id] = await add("thrullg");
+    await newTable(otherMaster);
+    expect(await addCreatures(tableId, otherMaster, "thrullg", 1)).toMatchObject({ ok: false });
+    expect(await listCreatures(tableId, otherMaster)).toBeNull();
+    expect(await creatureSheet(id!, otherMaster)).toBeNull();
+    expect(await setCreatureHidden(id!, otherMaster, false)).toMatchObject({ ok: false });
+    expect(await setCreatureDamage(id!, otherMaster, { damage: 1 })).toMatchObject({ ok: false });
+    expect(await removeCreature(id!, otherMaster)).toMatchObject({ ok: false });
+  });
+
+  it("ex-membro não faz nada", async () => {
+    const ex = await createTestUser(`${TAG} Ex criaturas`);
+    await db.insert(gameTableMembers).values({ tableId, userId: ex });
+    await leaveTable(tableId, ex);
+    const [id] = await add("thrullg");
+    expect(await listCreatures(tableId, ex)).toBeNull();
+    expect(await setCreatureHidden(id!, ex, false)).toMatchObject({ ok: false });
+    expect(await removeCreature(id!, ex)).toMatchObject({ ok: false });
+  });
+
+  it("acesso direto: tabelas sem policy, sem GRANT e fora do Realtime", async () => {
+    const grants = await db.execute(sql`
+      select 1 from information_schema.role_table_grants
+      where table_schema = 'public' and table_name in ('criaturas', 'criaturas_instancias') and grantee in ('anon', 'authenticated')`);
+    expect(grants.length).toBe(0);
+    const policies = await db.execute(sql`select 1 from pg_policies where tablename in ('criaturas', 'criaturas_instancias')`);
+    expect(policies.length).toBe(0);
+    const rls = await db.execute<{ r: boolean }>(sql`select relrowsecurity r from pg_class where relname in ('criaturas', 'criaturas_instancias')`);
+    expect(rls.map((x) => x.r)).toEqual([true, true]);
+    const pub = await db.execute(sql`
+      select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename in ('criaturas', 'criaturas_instancias')`);
+    expect(pub.length).toBe(0);
+  });
+});

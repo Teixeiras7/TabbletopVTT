@@ -280,3 +280,88 @@ export type Catalog = {
   progression: Progression;
   equipment: Equipment[];
 };
+
+// ---------- Bestiário (pp. 328-335) ----------
+// Ficha do bloco do livro, com os números impressos. Habilidades são só texto até alguma regra usá-las (fatias 4-6).
+
+const creatureWeapon = z.discriminatedUnion("mode", [
+  z
+    .object({
+      name: z.string(),
+      mode: z.literal("melee"),
+      pod: z.number().int(),
+      /** "P+F" impresso (POD + FOR); onde o livro diverge da conta vale o impresso (ver `doubts`). */
+      podPlusFor: z.number().int(),
+      /** "Esta é uma arma de Alcance." (p. 205) */
+      reach: z.boolean(),
+      /** Ícone "×2" ao lado da arma (sentido não explicado no bestiário: a confirmar). */
+      count: z.number().int().min(1),
+      note: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      name: z.string(),
+      mode: z.literal("ranged"),
+      /** null: POD conforme a munição (granadas). */
+      pod: z.number().int().nullable(),
+      range: z.number().int(),
+      aoe: z.number().int().nullable(),
+      count: z.number().int().min(1),
+      note: z.string().optional(),
+    })
+    .strict(),
+]);
+
+/** Magia do catálogo, com as colunas como o bloco da criatura imprime (podem diferir do capítulo de magia). */
+const creatureSpell = z
+  .object({
+    spell: slug,
+    cost: z.number().int(),
+    range: z.string(),
+    area: z.string(),
+    pod: z.number().int().nullable(),
+    sustainable: z.boolean(),
+    offensive: z.boolean(),
+  })
+  .strict();
+
+export const creatureVitalitySchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("valor"), value: z.number().int().positive() }).strict(),
+  /** Totais por aspecto lidos da figura; a divisão entre os ramos é a dos personagens (hipótese, plano-combate §6). */
+  z.object({ type: z.literal("espiral"), FIS: z.number().int(), AGI: z.number().int(), INT: z.number().int() }).strict(),
+]);
+
+const stat = z.number().int();
+export const creatureSchema = z
+  .object({
+    slug,
+    name: z.string(),
+    family: slug,
+    sourcePage: z.number().int(),
+    pe: z.number().int(),
+    base: z.enum(["pequena", "media", "grande"]),
+    stats: z
+      .object({ VEL: stat, FOR: stat, ACO: stat, ADI: stat.nullable(), DEF: stat, ARM: stat, VON: stat, INIC: stat, DET: stat, ESG: stat })
+      .strict(),
+    arc: z.object({ value: z.number().int(), tradition: z.enum(["focalizador", "tecelao"]) }).strict().nullable(),
+    vitality: creatureVitalitySchema,
+    commandRange: z.number().int().nullable(),
+    /** Perícias com o atributo já incluído (como o livro imprime). */
+    skills: z.array(z.object({ name: z.string(), value: z.number().int() }).strict()),
+    weapons: z.array(creatureWeapon),
+    spells: z.array(creatureSpell),
+    abilities: z.array(z.object({ slug, name: z.string(), text: z.string() }).strict()),
+    /** Leituras duvidosas do livro, marcadas "a confirmar". */
+    doubts: z.array(z.string()).optional(),
+  })
+  .strict();
+
+export const creatureFamilySchema = z.object({ slug, name: z.string(), loot: z.string(), knowledge: z.string() }).strict();
+export const bestiarySchema = z.object({ families: z.array(creatureFamilySchema), creatures: z.array(creatureSchema) }).strict();
+
+export type Creature = z.infer<typeof creatureSchema>;
+export type CreatureVitality = z.infer<typeof creatureVitalitySchema>;
+export type Bestiary = z.infer<typeof bestiarySchema>;
+/** Como fica no banco (tabela `criaturas`): a ficha com Espólios e Conhecimento da família. */
+export type CreatureEntry = Creature & { loot: string; knowledge: string };

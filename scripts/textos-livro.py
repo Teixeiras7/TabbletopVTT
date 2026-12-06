@@ -97,6 +97,49 @@ for tipo, arquivo, faixa in (("spells", "spells.json", range(228, 250)), ("abili
         if texto and len(texto) <= LIMITE:
             resultado[tipo][item["slug"]] = texto
 
+# Bestiário (pp. 329-335): texto das habilidades (por slug; "veja acima" fica com o texto completo de outra ficha) e
+# Espólios/Conhecimento de cada família.
+bestiario = json.load(open("data/catalog/creatures.json", encoding="utf-8"))
+nomes = {h["name"]: h["slug"] for c in bestiario["creatures"] for h in c["abilities"]}
+familias = {f["name"].upper(): f["slug"] for f in bestiario["families"]}
+rotulos = set(nomes) | {"Perícias (atributos já incluídos)", "Alcance de Comando", "Magias", "Investida Poderosa", "Espólios", "Conhecimento"}
+todas = [l for p in range(329, 336) for l in linhas(p)]
+criaturas = {"abilities": {}, "families": {}}
+atual, familia, partes = None, None, []
+
+
+def fecha():
+    if not atual or not partes:
+        return
+    texto = junta(partes)
+    tipo, chave = atual
+    if tipo == "abilities" and not re.match(r"veja (acima|ao lado)", texto) and len(texto) > len(criaturas["abilities"].get(chave, "")):
+        criaturas["abilities"][chave] = texto
+    elif tipo in ("loot", "knowledge") and familia:
+        criaturas["families"].setdefault(familia, {})[tipo] = texto
+
+
+for l in todas:
+    rotulo = next((r for r in rotulos if l.startswith(r + ":")), None)
+    if rotulo or titulo(l) or l.startswith("Esta é uma arma") or not l or re.fullmatch(r"\d{1,3}", l):
+        fecha()
+        atual, partes = None, []
+        if l.upper() in familias:
+            familia = familias[l.upper()]
+        if rotulo in nomes:
+            atual = ("abilities", nomes[rotulo])
+        elif rotulo in ("Espólios", "Conhecimento"):
+            atual = ("loot" if rotulo == "Espólios" else "knowledge", None)
+        if atual:
+            partes = [l[len(rotulo) + 1 :].strip()]
+        continue
+    if atual:
+        partes.append(l)
+fecha()
+resultado["creatures"] = criaturas
+faltando += [f"criatura: habilidade {n}" for n, s in nomes.items() if s not in criaturas["abilities"]]
+faltando += [f"criatura: família {f}" for f in familias.values() if len(criaturas["families"].get(f, {})) < 2]
+
 # Detalhes de equipamento já extraídos antes (mantidos aqui, fora do git)
 try:
     antigo = json.load(open(saida, encoding="utf-8"))
@@ -105,5 +148,6 @@ except FileNotFoundError:
     resultado["equipment"] = {}
 
 json.dump(resultado, open(saida, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-print("magias", len(resultado["spells"]), "· habilidades", len(resultado["abilities"]), "· equipamentos", len(resultado["equipment"]))
+print("magias", len(resultado["spells"]), "· habilidades", len(resultado["abilities"]), "· equipamentos", len(resultado["equipment"]),
+      "· criaturas: habilidades", len(criaturas["abilities"]), "· famílias", len(criaturas["families"]))
 print("não achados:", len(faltando), *faltando[:30], sep="\n  ")

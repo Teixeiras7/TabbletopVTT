@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { catalogFromFiles as c } from "./data";
+import { catalogFromFiles as c, creaturesFromFiles as b } from "./data";
 import { ATTRIBUTES } from "./schemas";
 
 const slugs = (list: { slug: string }[]) => new Set(list.map((x) => x.slug));
@@ -184,5 +184,51 @@ describe("Loja (data/catalog/equipment.json)", () => {
     expect(price("armadura-de-conjurador-de-guerra-pesada")?.price).toBe(2760);
     expect(price("livro")).toMatchObject({ price: 5, minimum: true });
     expect(price("granada-alquimica-em-versao-para-fuzil")).toMatchObject({ price: 10, addOn: true });
+  });
+});
+
+describe("Bestiário (data/catalog/creatures.json, pp. 329-335)", () => {
+  it("tem as 17 criaturas do livro, sem repetir, cada uma numa família que existe", () => {
+    expect(b.creatures).toHaveLength(17);
+    unique(b.creatures);
+    unique(b.families);
+    const families = slugs(b.families);
+    for (const x of b.creatures) {
+      expect(families.has(x.family), x.slug).toBe(true);
+      expect(x.sourcePage, x.slug).toBeGreaterThanOrEqual(329);
+      expect(x.sourcePage, x.slug).toBeLessThanOrEqual(335);
+    }
+  });
+
+  it("magias das criaturas existem no catálogo de magias; só conjurador (ARC) tem magia", () => {
+    const spells = slugs(c.spells);
+    for (const x of b.creatures) {
+      for (const s of x.spells) expect(spells.has(s.spell), `${x.slug} -> ${s.spell}`).toBe(true);
+      expect(x.spells.length > 0, x.slug).toBe(x.arc !== null);
+    }
+  });
+
+  it("valores conferidos no livro", () => {
+    const get = (slug: string) => b.creatures.find((x) => x.slug === slug)!;
+    expect(get("thrullg")).toMatchObject({ pe: 11, base: "media", commandRange: 7, stats: { FOR: 9, DEF: 13, ARM: 16, INIC: 14, ADI: null } });
+    expect(get("humano-ladrao").stats).toMatchObject({ VEL: 7, INIC: 15, DET: 6, ESG: 7 });
+    expect(get("humano-arcanista").spells.find((s) => s.spell === "aura-de-protecao")).toMatchObject({ cost: 3, range: "PROP", area: "CTRL" });
+    expect(get("servo-erguido").stats).toMatchObject({ DEF: 9, VON: 1, INIC: 7 });
+  });
+
+  it("espiral vital das 4 criaturas: totais por aspecto lidos das figuras (plano-combate §6)", () => {
+    const spirals = Object.fromEntries(b.creatures.flatMap((x) => (x.vitality.type === "espiral" ? [[x.slug, x.vitality]] : [])));
+    expect(spirals).toEqual({
+      "dregg-mestre-do-saque": { type: "espiral", FIS: 8, AGI: 6, INT: 3 },
+      "filho-do-porco-xama": { type: "espiral", FIS: 6, AGI: 5, INT: 4 },
+      "filho-do-porco-senhor-da-guerra": { type: "espiral", FIS: 7, AGI: 5, INT: 3 },
+      thrullg: { type: "espiral", FIS: 10, AGI: 8, INT: 8 },
+    });
+  });
+
+  it("P+F = POD + FOR, menos onde o livro imprime outro número (fica o impresso, marcado a confirmar)", () => {
+    const differ = b.creatures.filter((x) => x.weapons.some((w) => w.mode === "melee" && w.podPlusFor !== w.pod + x.stats.FOR));
+    expect(differ.map((x) => x.slug)).toEqual(["filho-do-porco-acougueiro", "servo-guerreiro"]);
+    for (const x of differ) expect(x.doubts?.join(" "), x.slug).toMatch(/P\+F impresso/);
   });
 });

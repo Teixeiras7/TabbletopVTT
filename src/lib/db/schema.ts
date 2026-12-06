@@ -1,8 +1,9 @@
 import { boolean, check, index, integer, jsonb, numeric, pgEnum, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql, type SQL } from "drizzle-orm";
-import type { Archetype, Career, Equipment, Progression, Race, Skill, Action } from "../catalog/schemas";
+import type { Archetype, Career, Equipment, Progression, Race, Skill, Action, CreatureEntry } from "../catalog/schemas";
 import type { CombatState } from "../engine/combat";
-import { GRID_SIZES } from "../mesas/map";
+import type { CreatureState } from "../engine/creature";
+import { GRID_SIZES } from "../mesas/map.ts"; // com .ts: o seed (Node, sem bundler) importa este arquivo
 
 // Banco em português; as chaves em TypeScript ficam como o código já usa.
 // O backend acessa tudo pela conexão privilegiada (ignora RLS). As policies são defesa em profundidade
@@ -108,6 +109,18 @@ export const chatMessages = pgTable(
     pgPolicy("mensagens_ler_membro", { for: "select", to: "authenticated", using: isMember(t.tableId) }),
   ],
 ).enableRLS();
+
+/**
+ * Bestiário (pp. 328-335; seed de data/catalog/creatures.json). Só o servidor lê, para o Mestre (aba Mestre): sem
+ * policy e sem GRANT, como o resto do catálogo. `ficha` = a ficha inteira, já com Espólios e Conhecimento.
+ */
+export const creatures = pgTable("criaturas", {
+  slug: text("id").primaryKey(),
+  name: text("nome").notNull(),
+  sourcePage: integer("pagina").notNull(),
+  pe: integer("pe").notNull(),
+  sheet: jsonb("ficha").$type<CreatureEntry>().notNull(),
+}).enableRLS();
 
 // ---------------------------------------------------------------------------------------------
 // Catálogo do manual: igual para todas as mesas, só leitura para o app. Fonte: data/catalog/*.json,
@@ -377,5 +390,29 @@ export const tokens = pgTable(
     unique("tokens_cena_personagem").on(t.sceneId, t.characterId),
     // Teto largo: o limite real depende do grid e da imagem de fundo (boardCells) e é conferido no servidor.
     check("tokens_casa_faixa", sql`${t.x} between 0 and 1000 and ${t.y} between 0 and 1000`),
+  ],
+).enableRLS();
+
+/**
+ * Criatura do Bestiário colocada numa mesa pelo Mestre ("Thrullg #2" = nome do catálogo + `numero`). Guarda só o que
+ * muda na sessão (`estado`: dano ou marcas da espiral, ações do turno); a ficha vem de `criaturas`. Começa oculta.
+ * `criatura_id` sem FK: o seed apaga e recarrega o catálogo. Só o servidor lê e grava (sem policy, sem GRANT, fora do
+ * Realtime): nada de uma criatura oculta chega ao jogador. Teto por mesa na trigger `teto_de_quantidade` (0037).
+ */
+export const creatureInstances = pgTable(
+  "criaturas_instancias",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tableId: uuid("mesa_id").notNull().references(() => gameTables.id, { onDelete: "cascade" }),
+    creatureId: text("criatura_id").notNull(),
+    number: integer("numero").notNull(),
+    hidden: boolean("oculta").notNull().default(true),
+    state: jsonb("estado").$type<CreatureState>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("criaturas_instancias_numero").on(t.tableId, t.creatureId, t.number),
+    check("criaturas_instancias_numero_positivo", sql`${t.number} > 0`),
+    maxBytes("criaturas_instancias_estado_tamanho", t.state, 4096),
   ],
 ).enableRLS();
