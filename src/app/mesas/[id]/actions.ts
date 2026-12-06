@@ -2,7 +2,7 @@
 
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { placeToken, removeToken, sceneView } from "@/lib/mesas/tokens";
+import { placeCreatureToken, placeToken, removeCreatureToken, removeToken, sceneView } from "@/lib/mesas/tokens";
 import { endCombat, endTurn, startCombat } from "@/lib/mesas/combat";
 import type { SeenTurn } from "@/lib/engine/combat";
 import { requireUser } from "@/lib/auth/session";
@@ -125,6 +125,19 @@ export async function removeTokenAction(sceneId: string, characterId: string) {
   const user = await requireUser();
   const ids = z.object({ sceneId: z.uuid(), characterId: z.uuid() }).safeParse({ sceneId, characterId });
   return ids.success ? removeToken(ids.data.sceneId, ids.data.characterId, user.id) : false;
+}
+
+/** Coloca/move a criatura numa casa do mapa (só o Mestre). */
+export async function placeCreatureTokenAction(sceneId: string, instanceId: string, x: number, y: number) {
+  const user = await requireUser();
+  const ids = z.object({ sceneId: z.uuid(), instanceId: z.uuid(), x: cellSchema, y: cellSchema }).safeParse({ sceneId, instanceId, x, y });
+  return ids.success ? placeCreatureToken(ids.data.sceneId, ids.data.instanceId, user.id, ids.data.x, ids.data.y) : false;
+}
+
+export async function removeCreatureTokenAction(sceneId: string, instanceId: string) {
+  const user = await requireUser();
+  const ids = z.object({ sceneId: z.uuid(), instanceId: z.uuid() }).safeParse({ sceneId, instanceId });
+  return ids.success ? removeCreatureToken(ids.data.sceneId, ids.data.instanceId, user.id) : false;
 }
 
 /** Combate da cena (iniciar e encerrar: Mestre; encerrar turno: dono do personagem da vez ou Mestre). */

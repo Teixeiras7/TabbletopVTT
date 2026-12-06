@@ -5,11 +5,11 @@ import { Circle, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text } fr
 import type Konva from "konva";
 import { confirm } from "@/components/confirm";
 import { createAuthedRealtimeClient } from "@/lib/supabase/client";
-import { CHARACTER_DRAG_TYPE, SCENE_CHANGED_EVENT, SHEETS_CHANGED_EVENT, SHEETS_CHANNEL, boardArea, relocate } from "@/lib/mesas/map";
+import { CHARACTER_DRAG_TYPE, CREATURE_DRAG_TYPE, SCENE_CHANGED_EVENT, SHEETS_CHANGED_EVENT, SHEETS_CHANNEL, boardArea, relocate } from "@/lib/mesas/map";
 import type { CombatState } from "@/lib/engine/combat";
 import type { TokenView } from "@/lib/mesas/tokens";
 import { initialSync, onNotice, onOwnWrite, onRefresh, onResponse, sheetsChanged } from "@/lib/mesas/scene-sync";
-import { placeTokenAction, removeTokenAction, sceneViewAction } from "./actions";
+import { placeCreatureTokenAction, placeTokenAction, removeCreatureTokenAction, removeTokenAction, sceneViewAction } from "./actions";
 import { CombatTracker } from "./combat-tracker";
 
 /** Carrega uma imagem para o Konva desenhar (sem a lib `use-image`: são poucas linhas). */
@@ -179,23 +179,35 @@ export function TableCanvas({
     return x >= 0 && y >= 0 && x < cols && y < rows ? { x, y } : null;
   };
 
-  async function place(characterId: string, cell: { x: number; y: number }) {
-    setTokens((prev) => prev.map((t) => (t.characterId === characterId ? { ...t, ...cell, grid: gridSize } : t))); // move na hora
+  /** Personagem ou criatura (instância) colocados ou movidos para a casa. */
+  async function place(ref: TokenRef, cell: { x: number; y: number }) {
+    setTokens((prev) => prev.map((t) => (refOf(t)?.id === ref.id ? { ...t, ...cell, grid: gridSize } : t))); // move na hora
     // Busca em seguida: aceito, mostra o token (um token novo não tem como aparecer antes); recusado, desfaz o local.
-    await placeTokenAction(sceneId, characterId, cell.x, cell.y);
+    if (ref.kind === "personagem") await placeTokenAction(sceneId, ref.id, cell.x, cell.y);
+    else await placeCreatureTokenAction(sceneId, ref.id, cell.x, cell.y);
     ownWrite();
   }
 
-  // Personagem arrastado da lista de Fichas e solto no mapa: entra na casa onde foi solto.
+  async function remove(t: TokenView) {
+    const ref = refOf(t);
+    if (!ref || !(await confirm(`Tirar ${t.name} do mapa?`, { confirmLabel: "Tirar" }))) return;
+    setTokens((prev) => prev.filter((x) => x.id !== t.id));
+    if (ref.kind === "personagem") await removeTokenAction(sceneId, ref.id);
+    else await removeCreatureTokenAction(sceneId, ref.id);
+    ownWrite();
+  }
+
+  // Personagem arrastado da lista de Fichas (ou criatura da aba Mestre) e solto no mapa: entra na casa onde foi solto.
   function handleDrop(event: React.DragEvent) {
     const characterId = event.dataTransfer.getData(CHARACTER_DRAG_TYPE);
+    const instanceId = event.dataTransfer.getData(CREATURE_DRAG_TYPE);
     const stage = stageRef.current;
-    if (!characterId || !stage) return;
+    if ((!characterId && !instanceId) || !stage) return;
     event.preventDefault();
     stage.setPointersPositions(event.nativeEvent);
     const p = stage.getRelativePointerPosition();
     const cell = p && cellAt(p);
-    if (cell) void place(characterId, cell);
+    if (cell) void place(characterId ? { kind: "personagem", id: characterId } : { kind: "criatura", id: instanceId }, cell);
   }
 
   return (
@@ -203,7 +215,7 @@ export function TableCanvas({
       ref={containerRef}
       className="relative h-full w-full touch-none bg-background"
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes(CHARACTER_DRAG_TYPE)) e.preventDefault();
+        if (e.dataTransfer.types.includes(CHARACTER_DRAG_TYPE) || e.dataTransfer.types.includes(CREATURE_DRAG_TYPE)) e.preventDefault();
       }}
       onDrop={handleDrop}
     >
@@ -234,21 +246,17 @@ export function TableCanvas({
         <Layer>
           {shownTokens.map((t) => (
             <TokenNode
-              key={t.characterId}
+              key={t.id}
               token={t}
               cell={gridSize}
-              canMove={isMaster || t.ownerId === currentUserId}
+              canMove={isMaster || (t.kind === "personagem" && t.ownerId === currentUserId)}
               onMove={(node) => {
                 const cell = cellAt({ x: node.x() + gridSize / 2, y: node.y() + gridSize / 2 });
                 node.position({ x: (cell?.x ?? t.x) * gridSize, y: (cell?.y ?? t.y) * gridSize }); // encaixa na casa
-                if (cell) void place(t.characterId, cell);
+                const ref = refOf(t);
+                if (cell && ref) void place(ref, cell);
               }}
-              onRemove={async () => {
-                if (!(await confirm(`Tirar ${t.name} do mapa?`, { confirmLabel: "Tirar" }))) return;
-                setTokens((prev) => prev.filter((x) => x.characterId !== t.characterId));
-                await removeTokenAction(sceneId, t.characterId);
-                ownWrite();
-              }}
+              onRemove={() => void remove(t)}
             />
           ))}
         </Layer>
@@ -257,7 +265,15 @@ export function TableCanvas({
   );
 }
 
-/** Personagem no mapa: a imagem dele num círculo do tamanho da casa (sem imagem: a inicial) e o nome embaixo. */
+type TokenRef = { kind: TokenView["kind"]; id: string };
+/** O personagem ou a criatura (instância) do token. */
+const refOf = (t: TokenView): TokenRef | null =>
+  t.kind === "personagem" ? (t.characterId ? { kind: "personagem", id: t.characterId } : null) : t.instanceId ? { kind: "criatura", id: t.instanceId } : null;
+
+/**
+ * Token no mapa: a imagem num círculo do tamanho da casa (sem imagem: a inicial) e o nome embaixo. Criatura: borda
+ * vermelha; oculta (só o Mestre a recebe) fica translúcida e tracejada.
+ */
 function TokenNode({
   token,
   cell,
@@ -290,6 +306,7 @@ function TokenNode({
       onDblTap={canMove ? onRemove : undefined}
       onMouseEnter={(e) => canMove && (e.target.getStage()!.container().style.cursor = "grab")}
       onMouseLeave={(e) => (e.target.getStage()!.container().style.cursor = "")}
+      opacity={token.hidden ? 0.5 : 1}
     >
       <Group clipFunc={(ctx) => ctx.arc(c, c, r, 0, Math.PI * 2)}>
         <Rect width={cell} height={cell} fill="#262626" />
@@ -299,7 +316,15 @@ function TokenNode({
           <Text y={cell * 0.3} width={cell} align="center" text={token.name.trim().charAt(0).toUpperCase()} fontSize={cell * 0.4} fontStyle="bold" fill="#e5e5e5" />
         )}
       </Group>
-      <Circle x={c} y={c} radius={r} stroke="#d6a04a" strokeWidth={Math.max(1, cell * 0.04)} listening={false} />
+      <Circle
+        x={c}
+        y={c}
+        radius={r}
+        stroke={token.kind === "criatura" ? "#c0504d" : "#d6a04a"}
+        strokeWidth={Math.max(1, cell * 0.04)}
+        dash={token.hidden ? [cell * 0.12, cell * 0.08] : undefined}
+        listening={false}
+      />
       <Text x={-cell / 2} y={cell} width={cell * 2} align="center" text={token.name} fontSize={Math.max(8, cell * 0.22)} fill="#e5e5e5" shadowColor="#000" shadowBlur={3} listening={false} />
     </Group>
   );

@@ -52,6 +52,8 @@ export function relocate(p: { x: number; y: number }, fromCell: number, toCell: 
 
 /** Tipo do arrasto da lista de Fichas para o mapa (o dado é o id do personagem). */
 export const CHARACTER_DRAG_TYPE = "application/x-personagem";
+/** Criatura arrastada da aba Mestre para o mapa (o dado é o id da instância). */
+export const CREATURE_DRAG_TYPE = "application/x-criatura";
 
 /** Evento da página: o usuário mudou a cena fora do mapa (grid ou fundo, na aba Mestre); o mapa busca na hora. */
 export const SCENE_CHANGED_EVENT = "vtt:cena-mudou";

@@ -373,27 +373,6 @@ export const combats = pgTable(
 ).enableRLS();
 
 /**
- * Personagem no mapa: a casa (`x`,`y`) onde ele está na cena. Um por personagem por cena. Nome e imagem vêm do
- * personagem. Só o servidor lê (sceneView, que confere quem é da mesa): sem policy, sem GRANT e fora do Realtime
- * (0036), para o mapa poder esconder tokens de quem não deve vê-los. Mudar aqui sobe `cenas.versao` (trigger).
- */
-export const tokens = pgTable(
-  "tokens",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    sceneId: uuid("cena_id").notNull().references(() => scenes.id, { onDelete: "cascade" }),
-    characterId: uuid("personagem_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
-    x: integer("x").notNull(),
-    y: integer("y").notNull(),
-  },
-  (t) => [
-    unique("tokens_cena_personagem").on(t.sceneId, t.characterId),
-    // Teto largo: o limite real depende do grid e da imagem de fundo (boardCells) e é conferido no servidor.
-    check("tokens_casa_faixa", sql`${t.x} between 0 and 1000 and ${t.y} between 0 and 1000`),
-  ],
-).enableRLS();
-
-/**
  * Criatura do Bestiário colocada numa mesa pelo Mestre ("Thrullg #2" = nome do catálogo + `numero`). Guarda só o que
  * muda na sessão (`estado`: dano ou marcas da espiral, ações do turno); a ficha vem de `criaturas`. Começa oculta.
  * `criatura_id` sem FK: o seed apaga e recarrega o catálogo. Só o servidor lê e grava (sem policy, sem GRANT, fora do
@@ -414,5 +393,31 @@ export const creatureInstances = pgTable(
     unique("criaturas_instancias_numero").on(t.tableId, t.creatureId, t.number),
     check("criaturas_instancias_numero_positivo", sql`${t.number} > 0`),
     maxBytes("criaturas_instancias_estado_tamanho", t.state, 4096),
+  ],
+).enableRLS();
+
+/**
+ * Personagem ou criatura no mapa: a casa (`x`,`y`) onde está na cena. Um por personagem (ou instância de criatura)
+ * por cena; exatamente um dos dois (CHECK). Nome e imagem vêm do personagem ou do Bestiário. Só o servidor lê
+ * (sceneView, que confere quem é da mesa e esconde criatura oculta de quem não é o Mestre): sem policy, sem GRANT e
+ * fora do Realtime (0036). Mudar aqui sobe `cenas.versao` (trigger).
+ */
+export const tokens = pgTable(
+  "tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sceneId: uuid("cena_id").notNull().references(() => scenes.id, { onDelete: "cascade" }),
+    characterId: uuid("personagem_id").references(() => characters.id, { onDelete: "cascade" }),
+    instanceId: uuid("instancia_id").references(() => creatureInstances.id, { onDelete: "cascade" }),
+    x: integer("x").notNull(),
+    y: integer("y").notNull(),
+  },
+  (t) => [
+    unique("tokens_cena_personagem").on(t.sceneId, t.characterId),
+    unique("tokens_cena_instancia").on(t.sceneId, t.instanceId),
+    index("tokens_instancia_idx").on(t.instanceId),
+    check("tokens_personagem_ou_criatura", sql`num_nonnulls(${t.characterId}, ${t.instanceId}) = 1`),
+    // Teto largo: o limite real depende do grid e da imagem de fundo (boardCells) e é conferido no servidor.
+    check("tokens_casa_faixa", sql`${t.x} between 0 and 1000 and ${t.y} between 0 and 1000`),
   ],
 ).enableRLS();

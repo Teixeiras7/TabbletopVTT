@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, gameTableMembers, gameTables, scenes, tokens } from "@/lib/db/schema";
+import { characters, creatureInstances, gameTableMembers, gameTables, scenes, tokens } from "@/lib/db/schema";
 import { TAG } from "@/test/fixtures";
 import { createTestUser, deleteTestUsers } from "@/test/users";
 import { placeToken, removeToken, sceneView } from "./tokens";
@@ -125,7 +125,7 @@ describe("sceneView: o mapa inteiro numa leitura só, só para quem é da mesa",
       expect(view.gridSize).toBe(40);
       expect(view.background).toBeNull();
       expect(view.combat).toMatchObject({ round: 2, turn: 0 });
-      expect(view.tokens.find((t) => t.characterId === id)).toMatchObject({ x: 5, y: 6, ownerId: player, grid: 40 });
+      expect(view.tokens.find((t) => t.characterId === id)).toMatchObject({ kind: "personagem", x: 5, y: 6, ownerId: player, grid: 40, hidden: false });
     }
     const stranger = await createTestUser(`${TAG} Estranho cena`);
     expect(await sceneView(sceneId, stranger)).toBeNull();
@@ -145,7 +145,7 @@ describe("sceneView: o mapa inteiro numa leitura só, só para quem é da mesa",
 describe("apagar a conta pelo Supabase Auth leva tudo junto", () => {
   // O Supabase Auth apaga com o papel dele (sem acesso às tabelas do app): as triggers de apagar tokens e combates
   // (as únicas que uma cascata alcança) não podem depender do papel de quem apaga.
-  it("dona de mesa com cena, personagem no mapa e combate: apaga, e a cascata leva mesa, cena, token, combate e perfil", async () => {
+  it("dona de mesa com cena, personagem e criatura no mapa e combate: apaga, e a cascata leva tudo", async () => {
     const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
     const { data, error } = await admin.auth.admin.createUser({
       email: `teste-auto-${randomUUID().slice(0, 8)}@exemplo.test`,
@@ -162,6 +162,8 @@ describe("apagar a conta pelo Supabase Auth leva tudo junto", () => {
     const [scene] = await db.insert(scenes).values({ tableId: mesa!.id, gridSize: 40 }).returning({ id: scenes.id });
     const [ch] = await db.insert(characters).values({ tableId: mesa!.id, ownerId: owner, name: `${TAG} apagar`, choices: {}, details: {} }).returning({ id: characters.id });
     await db.insert(tokens).values({ sceneId: scene!.id, characterId: ch!.id, x: 1, y: 1 });
+    const [beast] = await db.insert(creatureInstances).values({ tableId: mesa!.id, creatureId: "thrullg", number: 1, hidden: false }).returning({ id: creatureInstances.id });
+    await db.insert(tokens).values({ sceneId: scene!.id, instanceId: beast!.id, x: 2, y: 1 });
     await db.execute(sql`insert into combates (cena_id, estado) values (${scene!.id}, '{"round":1,"turn":0,"order":[]}'::jsonb)`);
 
     expect((await admin.auth.admin.deleteUser(owner)).error).toBeNull();
@@ -174,8 +176,9 @@ describe("apagar a conta pelo Supabase Auth leva tudo junto", () => {
       (select count(*)::int from cenas where id = ${scene!.id}) as cena,
       (select count(*)::int from personagens where id = ${ch!.id}) as personagem,
       (select count(*)::int from tokens where cena_id = ${scene!.id}) as tokens,
+      (select count(*)::int from criaturas_instancias where mesa_id = ${mesa!.id}) as criaturas,
       (select count(*)::int from combates where cena_id = ${scene!.id}) as combate`);
-    expect(left).toEqual({ conta: 0, perfil: 0, mesa: 0, membros: 0, cena: 0, personagem: 0, tokens: 0, combate: 0 });
+    expect(left).toEqual({ conta: 0, perfil: 0, mesa: 0, membros: 0, cena: 0, personagem: 0, tokens: 0, criaturas: 0, combate: 0 });
   });
 
   it("toda trigger de apagar em public roda como o dono, e ninguém de fora executa a função", async () => {
