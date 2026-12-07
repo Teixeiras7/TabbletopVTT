@@ -3,7 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { creatureInstances, gameTables } from "@/lib/db/schema";
 import { getCatalog, getCreatures } from "@/lib/catalog/db";
-import type { CreatureEntry } from "@/lib/catalog/schemas";
+import type { CreatureEntry, CreatureVitality } from "@/lib/catalog/schemas";
 import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
 import { creatureDamage, creatureLabel, type CreatureState } from "@/lib/engine/creature";
 import { limitMessage } from "./limits";
@@ -15,7 +15,8 @@ type Result = { ok: true } | { ok: false; error: string };
 const MASTER_ONLY = { ok: false as const, error: "Só o Mestre mexe nas criaturas." };
 const OUT_OF_CATALOG = { ok: false as const, error: "Esta criatura não está mais no Bestiário." };
 
-export type CreatureListItem = { id: string; creatureId: string; label: string; hidden: boolean; state: CreatureState };
+/** `vitality` do livro (null se a criatura saiu do Bestiário), para a lista mostrar quanto resta. */
+export type CreatureListItem = { id: string; creatureId: string; label: string; hidden: boolean; state: CreatureState; vitality: CreatureVitality | null };
 
 const isMasterOf = async (tableId: string, userId: string) =>
   (await db.select({ id: gameTables.id }).from(gameTables).where(and(eq(gameTables.id, tableId), eq(gameTables.ownerId, userId))).limit(1)).length > 0;
@@ -73,30 +74,43 @@ export async function listCreatures(tableId: string, userId: string): Promise<Cr
       .orderBy(asc(creatureInstances.createdAt), asc(creatureInstances.number)),
     getCreatures(),
   ]);
-  return rows.map((r) => ({ id: r.id, creatureId: r.creatureId, label: labelOf(catalog, r.creatureId, r.number), hidden: r.hidden, state: r.state }));
+  return rows.map((r) => ({
+    id: r.id,
+    creatureId: r.creatureId,
+    label: labelOf(catalog, r.creatureId, r.number),
+    hidden: r.hidden,
+    state: r.state,
+    vitality: catalog.get(r.creatureId)?.vitality ?? null,
+  }));
 }
 
-/** O Bestiário para o Mestre escolher o que pôr na mesa (null para qualquer outro). */
-export async function bestiary(tableId: string, userId: string) {
-  if (!(await isMasterOf(tableId, userId))) return null;
-  return [...(await getCreatures()).values()].map((c) => ({ slug: c.slug, name: c.name, pe: c.pe, sourcePage: c.sourcePage }));
-}
+/** Magias da criatura com nome e texto do catálogo de magias; custo, alcance e área como o bloco da criatura imprime. */
+const spellsOf = (creature: CreatureEntry, spells: { slug: string; name: string; text: string }[]) =>
+  creature.spells.map((s) => {
+    const spell = spells.find((x) => x.slug === s.spell);
+    return { ...s, name: spell?.name ?? s.spell, text: spell?.text ?? "" };
+  });
 
 /**
- * Ficha completa (catálogo + estado da instância), só para o Mestre. As magias levam nome e texto do catálogo de
- * magias, com custo, alcance e área como o bloco da criatura imprime.
+ * O Bestiário para o Mestre escolher o que pôr na mesa, com a ficha completa de cada criatura (a prévia não pede
+ * nada ao servidor). null para qualquer outro.
  */
+export async function bestiary(tableId: string, userId: string) {
+  if (!(await isMasterOf(tableId, userId))) return null;
+  const [creatures, catalog] = await Promise.all([getCreatures(), getCatalog()]);
+  return [...creatures.values()].map((creature) => ({ creature, spells: spellsOf(creature, catalog.spells) }));
+}
+
+export type BestiaryEntry = NonNullable<Awaited<ReturnType<typeof bestiary>>>[number];
+
+/** Ficha completa (catálogo + estado da instância), só para o Mestre. */
 export async function creatureSheet(id: string, userId: string) {
   const row = await ownInstance(id, userId);
   if (!row) return null;
   const [creatures, catalog] = await Promise.all([getCreatures(), getCatalog()]);
   const creature = creatures.get(row.creatureId);
   if (!creature) return null;
-  const spells = creature.spells.map((s) => {
-    const spell = catalog.spells.find((x) => x.slug === s.spell);
-    return { ...s, name: spell?.name ?? s.spell, text: spell?.text ?? "" };
-  });
-  return { id: row.id, label: creatureLabel(creature.name, row.number), hidden: row.hidden, state: row.state, creature, spells };
+  return { id: row.id, label: creatureLabel(creature.name, row.number), hidden: row.hidden, state: row.state, creature, spells: spellsOf(creature, catalog.spells) };
 }
 
 export type CreatureSheet = NonNullable<Awaited<ReturnType<typeof creatureSheet>>>;

@@ -54,6 +54,9 @@ describe("criar instâncias", () => {
     const label = (id: string) => list.find((x) => x.id === id)?.label;
     expect([label(a!), label(b!), label(c!)]).toEqual(["Thrullg #1", "Thrullg #2", "Humano Guarda #1"]);
     expect(list.every((x) => x.hidden)).toBe(true);
+    // a vitalidade do livro vai junto (resumo da linha: espiral por aspecto, valor simples em PV)
+    expect(list.find((x) => x.id === a)?.vitality).toEqual({ type: "espiral", FIS: 10, AGI: 8, INT: 8 });
+    expect(list.find((x) => x.id === c)?.vitality).toEqual({ type: "valor", value: 7 });
     await removeCreature(a!, master);
     const [d] = await add("thrullg"); // depois de apagar o #1, a contagem continua (não repete o número de outra)
     expect((await listCreatures(tableId, master))!.find((x) => x.id === d)?.label).toBe("Thrullg #3");
@@ -114,10 +117,16 @@ describe("estado de cada instância", () => {
     expect(sheet.spells[0]!.text.length).toBeGreaterThan(0);
   });
 
-  it("Bestiário para escolher: as 17 criaturas, só para o Mestre", async () => {
+  it("Bestiário para escolher: as 17 fichas completas (prévia sem adicionar), só para o Mestre", async () => {
+    const before = await listCreatures(tableId, master);
     const list = (await bestiary(tableId, master))!;
     expect(list).toHaveLength(17);
-    expect(list.find((x) => x.slug === "thrullg")).toEqual({ slug: "thrullg", name: "Thrullg", pe: 11, sourcePage: 335 });
+    const thrullg = list.find((x) => x.creature.slug === "thrullg")!;
+    expect(thrullg.creature).toMatchObject({ name: "Thrullg", pe: 11, sourcePage: 335, vitality: { type: "espiral", FIS: 10, AGI: 8, INT: 8 } });
+    expect(thrullg.creature.abilities.length).toBe(4);
+    const xama = list.find((x) => x.creature.slug === "filho-do-porco-xama")!;
+    expect(xama.spells.map((x) => x.name)).toEqual(["Lâmina Guiada", "Rajada Mística"]); // igual à ficha da instância
+    expect(await listCreatures(tableId, master)).toEqual(before); // ver a prévia não adiciona nada
     expect(await bestiary(tableId, player)).toBeNull();
     expect(await bestiary(tableId, otherMaster)).toBeNull();
   });
@@ -158,6 +167,7 @@ describe("permissões", () => {
     await leaveTable(tableId, ex);
     const [id] = await add("thrullg");
     expect(await listCreatures(tableId, ex)).toBeNull();
+    expect(await bestiary(tableId, ex)).toBeNull();
     expect(await setCreatureHidden(id!, ex, false)).toMatchObject({ ok: false });
     expect(await removeCreature(id!, ex)).toMatchObject({ ok: false });
   });

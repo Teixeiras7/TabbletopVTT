@@ -173,7 +173,7 @@ export function CombatTab({
   );
 }
 
-function Chip({ tag, text, bad = false }: { tag: string; text: string; bad?: boolean }) {
+export function Chip({ tag, text, bad = false }: { tag: string; text: string; bad?: boolean }) {
   return (
     <span className={cn("block rounded-lg border px-3 py-2 text-sm", bad ? "border-destructive/50" : "border-border")}>
       <b className={cn("mr-1.5 text-[11px] font-medium tracking-wider uppercase", bad ? "text-destructive" : "text-primary")}>{tag}</b>
