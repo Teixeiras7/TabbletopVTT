@@ -1,54 +1,53 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BrickWall, CircleDashed, Cone, Hand, Minus, Plus, Ruler, Scan, type LucideIcon } from "lucide-react";
+import { BrickWall, CircleDashed, Cone, Cylinder, Hand, MapPin, Minus, Plus, Ruler, Scan, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type MapTool = "mover" | "medir";
-export type MeasureShape = "reta" | "cone" | "raio" | "muro";
-/** O que o botão Medir mede: a forma e o tamanho escolhido para o cone (RJ 6/8/10) e o raio (ADE 3/4/5). */
-export type Measure = { shape: MeasureShape; cone: 6 | 8 | 10; raio: 3 | 4 | 5 };
+/** O que o botão Medir mede. Os tamanhos saem do arrasto (nada fixo). */
+export type MeasureShape = "reta" | "cone" | "raio" | "muro" | "cilindro";
 
 export const SHAPES: { id: MeasureShape; label: string; icon: LucideIcon }[] = [
   { id: "reta", label: "Reta", icon: Ruler },
   { id: "cone", label: "Cone", icon: Cone },
   { id: "raio", label: "Raio", icon: CircleDashed },
   { id: "muro", label: "Muro", icon: BrickWall },
+  { id: "cilindro", label: "Cilindro", icon: Cylinder },
 ];
-const SIZES = { cone: [6, 8, 10], raio: [3, 4, 5] } as const;
 
 /**
- * Barra pequena no canto de baixo do mapa (Mestre e jogadores): mover, medir (reta, cone, raio ou muro, num submenu),
- * zoom e enquadrar. Só os botões recebem clique; o resto do mapa continua livre embaixo dela.
+ * Barra em coluna no canto de baixo à esquerda do mapa (Mestre e jogadores): mover, medir (submenu à direita), zoom
+ * e enquadrar. Só os botões recebem clique; o resto do mapa continua livre. `onPin` aparece enquanto se mede a reta:
+ * no celular, um segundo dedo nele fixa o ponto da dobra (o equivalente ao botão direito).
  */
 export function MapToolbar({
   tool,
-  measure,
+  shape,
   onMove,
-  onMeasure,
+  onShape,
+  onPin,
   onZoomIn,
   onZoomOut,
   onFit,
 }: {
   tool: MapTool;
-  measure: Measure;
+  shape: MeasureShape;
   onMove: () => void;
-  onMeasure: (m: Measure) => void;
+  onShape: (s: MeasureShape) => void;
+  onPin?: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onFit: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  // Cone ou raio escolhido no submenu, esperando o tamanho (segunda linha).
-  const [sizing, setSizing] = useState<"cone" | "raio" | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
-  const close = () => (setOpen(false), setSizing(null));
 
   // Fecha com Esc ou ao tocar/clicar fora do botão e do submenu.
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    const onDown = (e: PointerEvent) => !boxRef.current?.contains(e.target as Node) && close();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onDown = (e: PointerEvent) => !boxRef.current?.contains(e.target as Node) && setOpen(false);
     window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onDown);
     return () => {
@@ -57,80 +56,60 @@ export function MapToolbar({
     };
   }, [open]);
 
-  function pick(shape: MeasureShape) {
-    if (shape === "cone" || shape === "raio") return setSizing(shape);
-    onMeasure({ ...measure, shape });
-    close();
-  }
-
-  const current = SHAPES.find((s) => s.id === measure.shape)!;
+  const current = SHAPES.find((s) => s.id === shape)!;
   const CurrentIcon = current.icon;
-  const sizeOf = (s: MeasureShape) => (s === "cone" ? ` ${measure.cone}″` : s === "raio" ? ` ${measure.raio}″` : "");
 
   return (
-    <div role="toolbar" aria-label="Ferramentas do mapa" className="absolute bottom-3 left-3 z-10 flex gap-0.5 rounded-lg border border-border bg-card/95 p-0.5 shadow-lg">
-      <ToolButton label="Mover o mapa" pressed={tool === "mover"} onClick={() => (close(), onMove())}>
+    <div role="toolbar" aria-orientation="vertical" aria-label="Ferramentas do mapa" className="absolute bottom-3 left-3 z-10 flex flex-col gap-0.5 rounded-lg border border-border bg-card/95 p-0.5 shadow-lg">
+      <ToolButton label="Mover o mapa" pressed={tool === "mover"} onClick={() => (setOpen(false), onMove())}>
         <Hand className="size-4" />
       </ToolButton>
       <div ref={boxRef} className="relative">
-        <ToolButton label={`Medir (${current.label}${sizeOf(current.id)})`} pressed={tool === "medir"} expanded={open} onClick={() => (open ? close() : setOpen(true))}>
+        <ToolButton label={`Medir (${current.label})`} pressed={tool === "medir"} expanded={open} onClick={() => setOpen(!open)}>
           <CurrentIcon className="size-4" />
         </ToolButton>
         {open && (
-          <div role="menu" aria-label="O que medir" className="absolute bottom-full left-0 mb-2 w-max space-y-1 rounded-lg border border-border bg-card p-1 shadow-xl">
-            <div className="flex gap-1">
-              {SHAPES.map(({ id, label, icon: Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={(sizing ?? measure.shape) === id}
-                  onClick={() => pick(id)}
-                  className={cn(
-                    "flex h-12 w-14 flex-col items-center justify-center gap-0.5 rounded-md text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground",
-                    (sizing ?? measure.shape) === id && "bg-primary/15 text-primary",
-                  )}
-                >
-                  <Icon className="size-4" />
-                  {label}
-                </button>
-              ))}
-            </div>
-            {sizing && (
-              <div className="flex gap-1 border-t border-border pt-1" aria-label={sizing === "cone" ? "Comprimento da rajada" : "Diâmetro da explosão"}>
-                {SIZES[sizing].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={measure.shape === sizing && measure[sizing] === n}
-                    onClick={() => {
-                      onMeasure({ ...measure, shape: sizing, [sizing]: n });
-                      close();
-                    }}
-                    className={cn(
-                      "flex h-11 min-w-11 flex-1 items-center justify-center rounded-md text-sm font-medium tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground",
-                      measure.shape === sizing && measure[sizing] === n && "bg-primary/15 text-primary",
-                    )}
-                  >
-                    {n}″
-                  </button>
-                ))}
-              </div>
-            )}
+          <div role="menu" aria-label="O que medir" className="absolute top-0 left-full ml-2 flex w-max gap-1 rounded-lg border border-border bg-card p-1 shadow-xl">
+            {SHAPES.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={shape === id}
+                onClick={() => (onShape(id), setOpen(false))}
+                className={cn(
+                  "flex h-12 w-14 flex-col items-center justify-center gap-0.5 rounded-md text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground",
+                  shape === id && "bg-primary/15 text-primary",
+                )}
+              >
+                <Icon className="size-4" />
+                {label}
+              </button>
+            ))}
           </div>
         )}
       </div>
-      <span className="mx-0.5 w-px self-stretch bg-border" aria-hidden />
-      <ToolButton label="Afastar" onClick={onZoomOut}>
-        <Minus className="size-4" />
-      </ToolButton>
+      <span className="my-0.5 h-px self-stretch bg-border" aria-hidden />
       <ToolButton label="Aproximar" onClick={onZoomIn}>
         <Plus className="size-4" />
+      </ToolButton>
+      <ToolButton label="Afastar" onClick={onZoomOut}>
+        <Minus className="size-4" />
       </ToolButton>
       <ToolButton label="Enquadrar a cena" onClick={onFit}>
         <Scan className="size-4" />
       </ToolButton>
+      {onPin && (
+        // pointerdown, e não click: fixa na hora do toque, com o outro dedo ainda medindo
+        <button
+          type="button"
+          onPointerDown={(e) => (e.preventDefault(), onPin())}
+          className="absolute bottom-0 left-full ml-2 flex h-11 items-center gap-1.5 rounded-lg border border-primary/40 bg-card px-3 text-sm font-medium whitespace-nowrap text-primary shadow-lg"
+        >
+          <MapPin className="size-4" />
+          Fixar ponto
+        </button>
+      )}
     </div>
   );
 }

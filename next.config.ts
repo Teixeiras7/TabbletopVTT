@@ -15,6 +15,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Só no `next dev`: a bolinha do Next sai do canto de baixo à esquerda, onde fica a barra do mapa.
+  devIndicators: { position: "bottom-right" },
   experimental: {
     // Padrão do Next é 1 MB, o que barrava a imagem de fundo. 4,5 MB = 4 MB da
     // imagem (MAX_BACKGROUND_BYTES) + folga do multipart, e é o teto da Vercel.

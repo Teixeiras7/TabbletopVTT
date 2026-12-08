@@ -253,6 +253,8 @@ Testes: fórmulas, crítico, 1 e 6 automáticos; –5 entre efetivo e extremo e 
 
 **5 — Magias e habilidades.**
 Efeitos passivos da fatia 5 (§2.9). Alvo aliado ou si mesmo nas magias de benefício; ADE (círculo, §2.4) e **rajada pelo modelo do livro** (trapézio, §2.4); área de controle; amplificação com foco ou fadiga; reservas restritas e migração do `actionsUsed`; correção do `castSpell`; habilidade Emboscada.
+
+**Medir x áreas de regra (fatia 5):** a régua do Medir (barra do mapa) é livre e privada: planejamento do jogador, sem banco nem Realtime. Magias e habilidades com área usam o tamanho fixo da ficha (ex.: ADE 4″, RJ 8), reaproveitando as formas de `src/lib/engine/areas.ts` (`baseInCircle`, `sprayShape`/`sprayTip`, `baseInShape`, `tokensHit`); o jogador só escolhe posição e direção. Possível extra futuro, só se o usuário pedir: mostrar a medição para a mesa.
 Testes: casas atingidas pela rajada 6/8/10″ (trapézio) e pela ADE 3/4/5″; Recarga Rápida antes da rápida normal; Celeridade; Conjurador Rápido; não conjura depois de correr nem de Mirar; buff não aceita inimigo.
 
 **6 — Catálogo completo**: ações que faltam, condições, reações das habilidades (pergunta ao dono; Mestre pode decidir).

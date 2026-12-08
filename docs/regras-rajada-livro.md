@@ -22,15 +22,17 @@ Conferido direto no PDF. Substitui a "regra da casa" do cone de 30°, que estava
 - A ponta toca a borda da base do atacante, então o comprimento é medido a partir da borda.
 - Teste puro: círculo × trapézio, incluindo base só tocando a borda e alvo atrás de parede.
 
-## Muro (modelo da p. 342) — medido, a confirmar
-- **Tamanho:** 4″ × 0,75″. O texto do livro não dá a medida; foi medido no desenho da p. 342. Na mesma página, os círculos de explosão medem exatamente 3″, 4″ e 5″ (216, 288 e 360 pt: a página está em tamanho real, 1″ = 72 pt). O muro mede 3,97″ × 0,77″ com a borda, arredondado para 4″ × 0,75″.
+## Cilindro (modelo de muro da p. 342) — medido, a confirmar
+- **Referência:** 4″ × 0,75″. O texto do livro não dá a medida; foi medido no desenho da p. 342. Na mesma página, os círculos de explosão medem exatamente 3″, 4″ e 5″ (216, 288 e 360 pt: a página está em tamanho real, 1″ = 72 pt). O modelo mede 3,97″ × 0,77″ com a borda, arredondado para 4″ × 0,75″.
 - **Quem usa:** Muralha de Fogo e Muralha de Pedra (ALC "CTR MURO", p. 236): o modelo vai na área de controle do conjurador, sem tocar a base de um personagem nem uma obstrução ou obstáculo. Sais Espirituais (item alquímico, p. 285): o modelo vai em qualquer lugar em contato com a base de quem usa.
-- **No VTT:** gabarito que gira em volta do centro (`src/lib/engine/areas.ts`, `wallShape`). A barra do mapa (Medir → Muro) destaca as bases que ele toca, o que mostra onde as muralhas não podem ser colocadas.
+- **No VTT (Medir → Cilindro):** largura fixa de 0,75″ (`CYLINDER_WIDTH`); começa no ponto de pressão e estica até o cursor, com comprimento livre (os 4″ ficam só como referência). Destaca as bases que toca, o que mostra onde as muralhas não podem ser colocadas.
 
 ## Gabaritos no VTT (Medir, na barra do mapa)
-- Só visuais: não gravam nada e somem ao soltar, ao trocar de ferramenta ou com Esc.
-- Geometria pura e testada em `src/lib/engine/areas.ts` (a fatia 5 usa as mesmas funções para acertar alvos):
-  - **cone** (rajada) com a ponta na borda da base de quem dispara, ou no ponto do toque se começar numa casa vazia;
-  - **raio** (explosão) com o centro encaixado no meio da casa;
-  - **muro**;
-  - a base conta se qualquer parte dela (raio de 0,5″) cruza o gabarito, e encostar na borda já conta.
+- Só visuais e privados: não gravam nada, não vão ao Realtime e somem ao soltar, ao trocar de ferramenta ou com Esc. Os tamanhos saem do arrasto; as medidas aparecem em ″ (1 casa = 1″).
+- Geometria pura e testada em `src/lib/engine/areas.ts` (a fatia 5 usa as mesmas funções com o tamanho fixo da ficha):
+  - **reta** entre os centros das casas, com dobras (botão direito, ou "Fixar ponto" no celular); total e trechos;
+  - **cone** (rajada) com a ponta na borda da base de quem dispara, ou no ponto do toque se começar numa casa vazia; comprimento até o cursor, com encaixe suave de 0,25″ em 6/8/10″;
+  - **raio** (ADE) com o centro no meio da casa; tamanho = 2 × (distância do cursor à borda da base, em degraus de 0,5 casa) + 1, sempre inteiro;
+  - **cilindro** (acima);
+  - **muro** livre: retângulo alinhado ao grid, canto a canto, medidas inteiras (não é o modelo do livro);
+  - a base conta se qualquer parte dela (raio de 0,5″) cruza o gabarito, e encostar na borda já conta. Por isso um raio de 3″ centrado numa base pega as 8 vizinhas, inclusive as da diagonal (a borda delas fica a 0,91″ do centro, dentro do raio de 1,5″).

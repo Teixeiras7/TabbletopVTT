@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRID_SIZES, MAP_SIZE, ZOOM_MAX, ZOOM_MIN, boardArea, boardCells, canControlToken, clampZoom, fitView, insideBoard, menuAnchor, relocate, rulerDistance, zoomAt } from "./map";
+import { GRID_SIZES, MAP_SIZE, ZOOM_MAX, ZOOM_MIN, boardArea, boardCells, canControlToken, clampZoom, fitView, formatInches, insideBoard, menuAnchor, pathDistance, relocate, zoomAt } from "./map";
 
 // Tabuleiro real: sem imagem, a área padrão (MAP_SIZE²); com imagem, a proporção dela (lado maior = MAP_SIZE).
 const narrow = { width: 1000, height: 1440 }; // retrato, mais estreito que o padrão (o caso do bug)
@@ -103,22 +103,50 @@ describe("zoom e enquadrar (barra do mapa)", () => {
   });
 });
 
-describe("régua (reta entre os centros das casas)", () => {
+describe("reta do Medir (entre os centros das casas, com dobras)", () => {
   const board = boardCells(null, 45); // 32 × 32
   const at = (cx: number, cy: number) => ({ x: cx * 45 + 10, y: cy * 45 + 30 }); // um ponto qualquer dentro da casa
 
   it("mesma casa = 0; reta de 4 casas = 4; diagonal 3 × 4 = 5; uma casa decimal", () => {
-    expect(rulerDistance(at(2, 2), at(2, 2), 45, board).cells).toBe(0);
-    expect(rulerDistance(at(1, 1), at(5, 1), 45, board).cells).toBe(4);
-    expect(rulerDistance(at(0, 0), at(3, 4), 45, board).cells).toBe(5);
-    expect(rulerDistance(at(0, 0), at(4, 1), 45, board).cells).toBe(4.1); // √17 = 4,12…
+    expect(pathDistance([at(2, 2), at(2, 2)], 45, board).total).toBe(0);
+    expect(pathDistance([at(1, 1), at(5, 1)], 45, board).total).toBe(4);
+    expect(pathDistance([at(0, 0), at(3, 4)], 45, board).total).toBe(5);
+    expect(pathDistance([at(0, 0), at(4, 1)], 45, board).total).toBe(4.1); // √17 = 4,12…
+  });
+
+  it("com dobras: um L de 3 + 4 dá 7; um Z soma os três trechos", () => {
+    const l = pathDistance([at(0, 0), at(3, 0), at(3, 4)], 45, board);
+    expect(l.legs).toEqual([3, 4]);
+    expect(l.total).toBe(7);
+    const z = pathDistance([at(0, 0), at(4, 0), at(0, 3), at(4, 3)], 45, board);
+    expect(z.legs).toEqual([4, 5, 4]);
+    expect(z.total).toBe(13);
+  });
+
+  it("ponto fixado na mesma casa do anterior não cria trecho de 0", () => {
+    const r = pathDistance([at(0, 0), at(3, 0), at(3, 0), at(3, 4)], 45, board);
+    expect(r.legs).toEqual([3, 4]);
+    expect(r.cells).toHaveLength(3);
+  });
+
+  it("o total soma os trechos exatos e arredonda uma vez só no fim", () => {
+    // dois trechos de √5 = 2,236…: cada um mostra 2,2, mas o total é 4,47… = 4,5 (e não 4,4)
+    const r = pathDistance([at(0, 0), at(2, 1), at(4, 2)], 45, board);
+    expect(r.legs).toEqual([2.2, 2.2]);
+    expect(r.total).toBe(4.5);
   });
 
   it("ponto fora do tabuleiro conta como a casa da borda, pelas mesmas casas do boardCells", () => {
     const b = boardCells(narrow, 45); // 22 × 32
-    const r = rulerDistance({ x: 10, y: 10 }, { x: 99999, y: 10 }, 45, b);
-    expect(r.to).toEqual({ x: b.cols - 1, y: 0 });
-    expect(r.cells).toBe(b.cols - 1);
-    expect(rulerDistance({ x: -50, y: -50 }, at(0, 0), 45, b).cells).toBe(0);
+    const r = pathDistance([{ x: 10, y: 10 }, { x: 99999, y: 10 }], 45, b);
+    expect(r.cells.at(-1)).toEqual({ x: b.cols - 1, y: 0 });
+    expect(r.total).toBe(b.cols - 1);
+    expect(pathDistance([{ x: -50, y: -50 }, at(0, 0)], 45, b).total).toBe(0);
+  });
+
+  it("medidas em polegadas (1 casa = 1″), com uma casa decimal", () => {
+    expect(formatInches(4)).toBe("4″");
+    expect(formatInches(4.2)).toBe("4,2″");
+    expect(formatInches(0)).toBe("0″");
   });
 });

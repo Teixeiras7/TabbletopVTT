@@ -5,7 +5,7 @@
 
 export type Pt = { x: number; y: number };
 export type Circle = { kind: "circle"; center: Pt; diameter: number };
-/** Gabarito: polígono convexo (cone ou muro, pontas em ordem) ou círculo (explosão). */
+/** Gabarito: polígono convexo (cone, cilindro ou muro, pontas em ordem) ou círculo (explosão). */
 export type Template = Pt[] | Circle;
 
 export const BASE_RADIUS = 0.5;
@@ -15,6 +15,19 @@ const EPS = 1e-9;
 /** Explosão / ADE: a base conta se a distância entre os centros é no máximo o raio do círculo + o da base. */
 export const baseInCircle = (base: Pt, center: Pt, diameter: number, r = BASE_RADIUS) =>
   Math.hypot(base.x - center.x, base.y - center.y) <= diameter / 2 + r + EPS;
+
+/**
+ * Raio (ADE) contado em casas: do centro da base até o cursor, menos a borda da base (0,5), em degraus de 0,5 casa;
+ * tamanho = 2 × distância + 1, sempre inteiro (1,0 → 3″, 1,5 → 4″, 2,0 → 5″; o 3/4/5 do livro são degraus normais).
+ */
+export const blastDiameter = (fromEdge: number) => 2 * (Math.round(Math.max(0, fromEdge) * 2) / 2) + 1;
+
+/** Explosão pelo arrasto: centro no meio da casa apertada, tamanho pela distância do cursor até a borda da base. */
+export const blastTo = (center: Pt, cursor: Pt): Circle => ({
+  kind: "circle",
+  center,
+  diameter: blastDiameter(Math.hypot(cursor.x - center.x, cursor.y - center.y) - BASE_RADIUS),
+});
 
 /** Largura da rajada a `d` polegadas da ponta: 0,4″ + 0,14″ por polegada (medido no modelo da p. 342). */
 export const sprayWidth = (d: number) => 0.4 + 0.14 * d;
@@ -42,14 +55,50 @@ export function sprayTip(origin: Pt, toward: Pt, fromBase: boolean): Pt {
   return at(origin, angle, BASE_RADIUS, 0);
 }
 
-/** Modelo de muro (p. 342): 4″ × 0,75″, medido na imagem (a confirmar). Muralha de Fogo e de Pedra, Sais Espirituais. */
-export const WALL = { length: 4, width: 0.75 } as const;
+const SPRAY_SIZES = [6, 8, 10];
+/** Encaixe suave: a até 0,25″ de um tamanho do livro (RJ 6/8/10), gruda nele; fora disso, o comprimento é livre. */
+export const snapSpray = (length: number) => SPRAY_SIZES.find((s) => Math.abs(length - s) <= 0.25 + 1e-9) ?? length;
 
-/** Muro centrado em `center`, girado pelo ângulo (o comprimento ao longo dele). */
-export function wallShape(center: Pt, angle: number): Pt[] {
-  const l = WALL.length / 2;
-  const w = WALL.width / 2;
-  return [at(center, angle, -l, -w), at(center, angle, l, -w), at(center, angle, l, w), at(center, angle, -l, w)];
+/**
+ * Rajada pelo arrasto: a ponta sai da borda da base (`fromBase`) ou do ponto do toque, aponta para o cursor, e o
+ * comprimento é a distância da ponta até ele (com o encaixe). Null enquanto o cursor não saiu da ponta.
+ */
+export function coneTo(origin: Pt, cursor: Pt, fromBase: boolean) {
+  const length = Math.hypot(cursor.x - origin.x, cursor.y - origin.y) - (fromBase ? BASE_RADIUS : 0);
+  if (length < 0.1) return null;
+  const angle = Math.atan2(cursor.y - origin.y, cursor.x - origin.x);
+  const snapped = snapSpray(length);
+  return { shape: sprayShape(sprayTip(origin, cursor, fromBase), angle, snapped), length: snapped };
+}
+
+/**
+ * Cilindro: largura fixa de 0,75″ (o modelo de muro da p. 342 mede 4″ × 0,75″, a confirmar; Muralha de Fogo e de
+ * Pedra, Sais Espirituais). Começa no ponto de pressão e estica até o cursor; só o comprimento cresce.
+ */
+export const CYLINDER_WIDTH = 0.75;
+export function cylinderTo(start: Pt, cursor: Pt) {
+  const length = Math.hypot(cursor.x - start.x, cursor.y - start.y);
+  const angle = Math.atan2(cursor.y - start.y, cursor.x - start.x);
+  const w = CYLINDER_WIDTH / 2;
+  return { shape: [at(start, angle, 0, -w), at(start, angle, length, -w), at(start, angle, length, w), at(start, angle, 0, w)], length };
+}
+
+/**
+ * Muro livre: retângulo alinhado ao grid, do canto da casa apertada ao canto oposto da casa do cursor (as duas casas
+ * entram). Medidas inteiras; o comprimento é o lado maior.
+ */
+export function wallRect(a: Pt, b: Pt) {
+  const x0 = Math.floor(Math.min(a.x, b.x));
+  const y0 = Math.floor(Math.min(a.y, b.y));
+  const x1 = Math.floor(Math.max(a.x, b.x)) + 1;
+  const y1 = Math.floor(Math.max(a.y, b.y)) + 1;
+  const shape = [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ];
+  return { shape, length: Math.max(x1 - x0, y1 - y0), width: Math.min(x1 - x0, y1 - y0) };
 }
 
 function distToSegment(p: Pt, a: Pt, b: Pt) {

@@ -110,16 +110,25 @@ export function fitView(area: { width: number; height: number }, screen: { width
 }
 
 /**
- * Régua: distância em linha reta entre os centros das casas dos dois pontos (pixels do mapa), em casas, com uma casa
- * decimal. Ponto fora do tabuleiro conta como a casa da borda (as casas do boardCells). Só para medir à vista: o
- * movimento do combate (fatia 2) terá conta própria, de borda a borda da base (plano-combate §2.1).
+ * Reta do Medir, com dobras: pontos (pixels do mapa) viram casas, e cada trecho é a reta entre os centros delas.
+ * Ponto fora do tabuleiro conta como a casa da borda (as casas do boardCells); ponto repetido na mesma casa não cria
+ * trecho. Cada trecho e o total com uma casa decimal; o total soma os trechos exatos e arredonda uma vez só. Só para
+ * medir à vista: o movimento do combate (fatia 2) terá conta própria, de borda a borda da base (plano-combate §2.1).
  */
-export function rulerDistance(a: Point, b: Point, gridSize: number, board: BoardCells) {
+export function pathDistance(points: Point[], gridSize: number, board: BoardCells) {
   const cellOf = (p: Point) => ({
     x: Math.min(board.cols - 1, Math.max(0, Math.floor(p.x / gridSize))),
     y: Math.min(board.rows - 1, Math.max(0, Math.floor(p.y / gridSize))),
   });
-  const from = cellOf(a);
-  const to = cellOf(b);
-  return { from, to, cells: Math.round(Math.hypot(to.x - from.x, to.y - from.y) * 10) / 10 };
+  const cells: Point[] = [];
+  for (const c of points.map(cellOf)) {
+    const last = cells.at(-1);
+    if (!last || last.x !== c.x || last.y !== c.y) cells.push(c);
+  }
+  const exact = cells.slice(1).map((c, i) => Math.hypot(c.x - cells[i]!.x, c.y - cells[i]!.y));
+  const round = (n: number) => Math.round(n * 10) / 10;
+  return { cells, legs: exact.map(round), total: round(exact.reduce((a, b) => a + b, 0)) };
 }
+
+/** Medida em polegadas (1 casa = 1″), com até uma casa decimal: "4″", "4,2″". */
+export const formatInches = (n: number) => `${(Math.round(n * 10) / 10).toLocaleString("pt-BR")}″`;
