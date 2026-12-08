@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRID_SIZES, MAP_SIZE, boardCells, canControlToken, insideBoard, menuAnchor, relocate } from "./map";
+import { GRID_SIZES, MAP_SIZE, ZOOM_MAX, ZOOM_MIN, boardArea, boardCells, canControlToken, clampZoom, fitView, insideBoard, menuAnchor, relocate, rulerDistance, zoomAt } from "./map";
 
 // Tabuleiro real: sem imagem, a área padrão (MAP_SIZE²); com imagem, a proporção dela (lado maior = MAP_SIZE).
 const narrow = { width: 1000, height: 1440 }; // retrato, mais estreito que o padrão (o caso do bug)
@@ -63,5 +63,62 @@ describe("menu do token (botão direito / toque longo)", () => {
     expect(menuAnchor({ x: 2, y: 3 }, 40, 1, { x: 0, y: 0 })).toEqual({ x: 120, y: 140 });
     expect(menuAnchor({ x: 2, y: 3 }, 40, 2, { x: 10, y: -20 })).toEqual({ x: 250, y: 260 });
     expect(menuAnchor({ x: 0, y: 0 }, 40, 0.5, { x: 0, y: 0 })).toEqual({ x: 20, y: 10 });
+  });
+});
+
+describe("zoom e enquadrar (barra do mapa)", () => {
+  it("o zoom fica entre o mínimo e o máximo", () => {
+    expect(clampZoom(0.01)).toBe(ZOOM_MIN);
+    expect(clampZoom(99)).toBe(ZOOM_MAX);
+    expect(clampZoom(1.3)).toBe(1.3);
+  });
+
+  it("zoom em volta de um ponto: o ponto do mapa sob ele não sai do lugar", () => {
+    const view = { scale: 1, pos: { x: 40, y: -20 } };
+    const pointer = { x: 300, y: 200 };
+    const before = { x: (pointer.x - view.pos.x) / view.scale, y: (pointer.y - view.pos.y) / view.scale };
+    const next = zoomAt(view, pointer, 2);
+    expect(next.scale).toBe(2);
+    expect(next.pos.x + before.x * next.scale).toBeCloseTo(pointer.x);
+    expect(next.pos.y + before.y * next.scale).toBeCloseTo(pointer.y);
+  });
+
+  it("zoom já no limite: nada se move", () => {
+    const view = { scale: ZOOM_MAX, pos: { x: 10, y: 10 } };
+    expect(zoomAt(view, { x: 100, y: 100 }, ZOOM_MAX * 2)).toEqual(view);
+  });
+
+  it("enquadrar: o tabuleiro inteiro cabe na tela, centralizado (largo em tela alta, alto em tela larga)", () => {
+    for (const [area, screen] of [
+      [{ width: 1440, height: 600 }, { width: 400, height: 800 }],
+      [boardArea(narrow, 45), { width: 1200, height: 500 }],
+    ] as const) {
+      const { scale, pos } = fitView(area, screen);
+      expect(area.width * scale).toBeLessThanOrEqual(screen.width);
+      expect(area.height * scale).toBeLessThanOrEqual(screen.height);
+      expect(pos.x + (area.width * scale) / 2).toBeCloseTo(screen.width / 2);
+      expect(pos.y + (area.height * scale) / 2).toBeCloseTo(screen.height / 2);
+      expect(scale).toBeGreaterThanOrEqual(ZOOM_MIN);
+    }
+  });
+});
+
+describe("régua (reta entre os centros das casas)", () => {
+  const board = boardCells(null, 45); // 32 × 32
+  const at = (cx: number, cy: number) => ({ x: cx * 45 + 10, y: cy * 45 + 30 }); // um ponto qualquer dentro da casa
+
+  it("mesma casa = 0; reta de 4 casas = 4; diagonal 3 × 4 = 5; uma casa decimal", () => {
+    expect(rulerDistance(at(2, 2), at(2, 2), 45, board).cells).toBe(0);
+    expect(rulerDistance(at(1, 1), at(5, 1), 45, board).cells).toBe(4);
+    expect(rulerDistance(at(0, 0), at(3, 4), 45, board).cells).toBe(5);
+    expect(rulerDistance(at(0, 0), at(4, 1), 45, board).cells).toBe(4.1); // √17 = 4,12…
+  });
+
+  it("ponto fora do tabuleiro conta como a casa da borda, pelas mesmas casas do boardCells", () => {
+    const b = boardCells(narrow, 45); // 22 × 32
+    const r = rulerDistance({ x: 10, y: 10 }, { x: 99999, y: 10 }, 45, b);
+    expect(r.to).toEqual({ x: b.cols - 1, y: 0 });
+    expect(r.cells).toBe(b.cols - 1);
+    expect(rulerDistance({ x: -50, y: -50 }, at(0, 0), 45, b).cells).toBe(0);
   });
 });

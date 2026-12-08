@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Circle, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text } from "react-konva";
-import type Konva from "konva";
+import { Circle, Group, Image as KonvaImage, Label, Layer, Line, Rect, Shape, Stage, Tag, Text } from "react-konva";
+import Konva from "konva";
 import { Pencil, Trash2 } from "lucide-react";
 import { createAuthedRealtimeClient } from "@/lib/supabase/client";
 import {
@@ -14,8 +14,12 @@ import {
   SHEETS_CHANNEL,
   boardArea,
   canControlToken,
+  fitView,
   menuAnchor,
   relocate,
+  rulerDistance,
+  zoomAt,
+  type MapView,
   type OpenSheetDetail,
 } from "@/lib/mesas/map";
 import type { CombatState } from "@/lib/engine/combat";
@@ -23,6 +27,10 @@ import type { TokenView } from "@/lib/mesas/tokens";
 import { initialSync, onNotice, onOwnWrite, onRefresh, onResponse, sheetsChanged } from "@/lib/mesas/scene-sync";
 import { placeCreatureTokenAction, placeTokenAction, removeCreatureTokenAction, removeTokenAction, sceneViewAction } from "./actions";
 import { CombatTracker } from "./combat-tracker";
+import { MapToolbar, type MapTool } from "./map-toolbar";
+
+// Pinça com dois dedos mesmo se um deles começou um arrasto (exemplo de multitoque do próprio Konva).
+Konva.hitOnDragEnabled = true;
 
 /** Carrega uma imagem para o Konva desenhar (sem a lib `use-image`: são poucas linhas). */
 function useImage(url: string | null) {
@@ -37,7 +45,10 @@ function useImage(url: string | null) {
     if (!url) return;
     const img = new window.Image();
     img.crossOrigin = "anonymous";
-    img.onload = () => setImage(img);
+    img.onload = () => {
+      img.dataset.src = url; // de qual endereço é (o mapa só enquadra com a imagem nova carregada)
+      setImage(img);
+    };
     img.src = url;
     return () => {
       img.onload = null;
@@ -46,12 +57,32 @@ function useImage(url: string | null) {
   return image;
 }
 
-function gridLines(width: number, height: number, cell: number) {
-  const lines = [];
-  for (let x = 0; x <= width; x += cell) lines.push({ key: `v${x}`, points: [x, 0, x, height] });
-  for (let y = 0; y <= height; y += cell) lines.push({ key: `h${y}`, points: [0, y, width, y] });
-  return lines;
+/** O grid num desenho só (não um nó por linha: até 182 no grid de 16): leve no zoom e na pinça. */
+function GridLines({ width, height, cell }: { width: number; height: number; cell: number }) {
+  return (
+    <Shape
+      sceneFunc={(ctx, shape) => {
+        ctx.beginPath();
+        for (let x = 0; x <= width; x += cell) {
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, height);
+        }
+        for (let y = 0; y <= height; y += cell) {
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
+        }
+        ctx.strokeShape(shape);
+      }}
+      stroke="#2a2a2a"
+      strokeWidth={1}
+      opacity={0.6}
+      listening={false}
+      perfectDrawEnabled={false}
+    />
+  );
 }
+
+const formatCells = (n: number) => `${n.toLocaleString("pt-BR")} ${n === 1 ? "quadrado" : "quadrados"}`;
 
 export function TableCanvas({
   sceneId,
@@ -77,9 +108,12 @@ export function TableCanvas({
   const [backgroundUrl, setBackgroundUrl] = useState(initialBackgroundUrl);
   const [tokens, setTokens] = useState(initialTokens);
   const backgroundImage = useImage(backgroundUrl);
-  const [scale, setScale] = useState(1);
-  const [pos, setPos] = useState({ x: 0, y: 0 });
-  const [size, setSize] = useState({ width: 800, height: 600 });
+  const [view, setView] = useState<MapView>({ scale: 1, pos: { x: 0, y: 0 } });
+  const { scale, pos } = view;
+  // null até medir a tela de verdade (o enquadramento espera por ela).
+  const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
+  const size = measured ?? { width: 800, height: 600 };
+  const [tool, setTool] = useState<MapTool>("mover");
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   // Menu do token (botão direito ou toque longo): o id do token, ou null fechado.
@@ -93,6 +127,14 @@ export function TableCanvas({
   // garantia para um token de grid antigo (ex.: movido na hora pelo próprio usuário) não pular nem piscar.
   const shownTokens = tokens.map((t) => ({ ...t, ...relocate(t, t.grid, gridSize, { cols, rows }) }));
 
+  // Abre enquadrado na cena (a mesma conta do botão Enquadrar): ao entrar, ao recarregar e ao trocar a cena ou o fundo,
+  // depois de medir a tela e de a imagem nova carregar. Mudar o grid no meio do jogo não mexe na vista.
+  const fitKey = measured && (!backgroundUrl || backgroundImage?.dataset.src === backgroundUrl) ? `${sceneId}|${backgroundUrl}` : null;
+  const [fittedKey, setFittedKey] = useState<string | null>(null);
+  if (fitKey && fitKey !== fittedKey) {
+    setFittedKey(fitKey);
+    setView(fitView(area, measured!));
+  }
   // O Realtime da cena só traz o número da versão; o mapa busca o resto (sceneView, já conferido no servidor) e
   // aplica. Uma busca por vez, resposta velha descartada (lib/mesas/scene-sync.ts).
   const sync = useRef(initialSync(initialVersion));
@@ -134,7 +176,7 @@ export function TableCanvas({
     const el = containerRef.current;
     if (!el) return;
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+      if (entry) setMeasured({ width: entry.contentRect.width, height: entry.contentRect.height });
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -190,15 +232,93 @@ export function TableCanvas({
     setMenu(null);
     const pointer = e.target.getStage()?.getPointerPosition();
     if (!pointer) return;
-    setScale((prevScale) => {
-      const direction = e.evt.deltaY > 0 ? -1 : 1;
-      const nextScale = Math.max(0.4, Math.min(2.5, prevScale * (1 + direction * 0.08)));
-      setPos((prevPos) => ({
-        x: pointer.x - ((pointer.x - prevPos.x) / prevScale) * nextScale,
-        y: pointer.y - ((pointer.y - prevPos.y) / prevScale) * nextScale,
-      }));
-      return nextScale;
-    });
+    const direction = e.evt.deltaY > 0 ? -1 : 1;
+    setView((v) => zoomAt(v, pointer, v.scale * (1 + direction * 0.08)));
+  }, []);
+
+  /** Botões + e −: zoom em volta do centro da tela. */
+  const zoomBy = (factor: number) => {
+    setMenu(null);
+    setView((v) => zoomAt(v, { x: size.width / 2, y: size.height / 2 }, v.scale * factor));
+  };
+
+  // Pinça (dois dedos): aplicada direto no Konva a cada quadro, sem passar pelo React; só o resultado vai para o estado
+  // quando os dedos saem. O ponto do mapa entre os dedos acompanha o centro deles (zoom e arrasto juntos).
+  const pinch = useRef<{ dist: number; center: { x: number; y: number }; view: MapView } | null>(null);
+  function handleTouchMove(e: Konva.KonvaEventObject<TouchEvent>) {
+    const stage = stageRef.current;
+    const [a, b] = [e.evt.touches[0], e.evt.touches[1]];
+    if (!stage || !a || !b) return;
+    e.evt.preventDefault();
+    const box = stage.container().getBoundingClientRect();
+    const p1 = { x: a.clientX - box.left, y: a.clientY - box.top };
+    const p2 = { x: b.clientX - box.left, y: b.clientY - box.top };
+    const center = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+    const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+    if (stage.isDragging()) stage.stopDrag();
+    hideMeasure();
+    const last = pinch.current;
+    if (!last) {
+      setMenu(null);
+      pinch.current = { dist, center, view: { scale: stage.scaleX(), pos: stage.position() } };
+      return;
+    }
+    const zoomed = zoomAt(last.view, last.center, last.view.scale * (dist / last.dist));
+    const next = { scale: zoomed.scale, pos: { x: zoomed.pos.x + center.x - last.center.x, y: zoomed.pos.y + center.y - last.center.y } };
+    stage.scale({ x: next.scale, y: next.scale });
+    stage.position(next.pos);
+    stage.batchDraw();
+    pinch.current = { dist, center, view: next };
+  }
+  function handleTouchEnd(e: Konva.KonvaEventObject<TouchEvent>) {
+    if (!pinch.current || e.evt.touches.length >= 2) return;
+    setView(pinch.current.view);
+    pinch.current = null;
+  }
+
+  // Régua: só visual, numa camada própria atualizada direto no Konva (sem redesenhar o mapa pelo React). Some ao
+  // soltar, ao trocar de ferramenta e com Esc.
+  const measureLayer = useRef<Konva.Layer>(null);
+  const measureLine = useRef<Konva.Line>(null);
+  const measureLabel = useRef<Konva.Label>(null);
+  const measureText = useRef<Konva.Text>(null);
+  const measureStart = useRef<{ x: number; y: number } | null>(null);
+  function hideMeasure() {
+    measureStart.current = null;
+    measureLine.current?.visible(false);
+    measureLabel.current?.visible(false);
+    measureLayer.current?.batchDraw();
+  }
+  function drawMeasure() {
+    const stage = stageRef.current;
+    const start = measureStart.current;
+    const p = stage?.getRelativePointerPosition();
+    if (!stage || !start || !p) return;
+    const r = rulerDistance(start, p, gridSize, { cols, rows });
+    const center = (c: { x: number; y: number }) => [(c.x + 0.5) * gridSize, (c.y + 0.5) * gridSize];
+    const k = 1 / stage.scaleX(); // traço e texto do mesmo tamanho em qualquer zoom
+    measureLine.current?.setAttrs({ points: [...center(r.from), ...center(r.to)], strokeWidth: 3 * k, visible: true });
+    measureText.current?.setAttrs({ text: formatCells(r.cells), fontSize: 14 * k, padding: 5 * k });
+    measureLabel.current?.setAttrs({ x: p.x + 14 * k, y: p.y + 14 * k, visible: true });
+    measureLayer.current?.batchDraw();
+  }
+  function handlePointerDown(e: Konva.KonvaEventObject<PointerEvent>) {
+    if (tool !== "regua" || !e.evt.isPrimary) return;
+    measureStart.current = stageRef.current?.getRelativePointerPosition() ?? null;
+    drawMeasure();
+  }
+  function handlePointerMove() {
+    if (tool === "regua" && measureStart.current && !pinch.current) drawMeasure();
+  }
+  function chooseTool(next: MapTool) {
+    hideMeasure();
+    setMenu(null);
+    setTool(next);
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && hideMeasure();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   /** Casa sob um ponto do mapa (null fora do grid). */
@@ -268,23 +388,29 @@ export function TableCanvas({
         scaleY={scale}
         x={pos.x}
         y={pos.y}
-        draggable
+        draggable={tool === "mover"}
         onDragStart={() => setMenu(null)} // o mapa ou um token começou a ser arrastado
         onDragEnd={(e) => {
-          if (e.target === e.target.getStage()) setPos({ x: e.target.x(), y: e.target.y() });
+          if (e.target === e.target.getStage()) setView((v) => ({ ...v, pos: { x: e.target.x(), y: e.target.y() } }));
         }}
         onWheel={handleWheel}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={hideMeasure}
+        onPointerCancel={hideMeasure}
+        onPointerLeave={hideMeasure}
       >
         <Layer listening={false}>
           <Group clipX={0} clipY={0} clipWidth={area.width} clipHeight={area.height}>
             <Rect width={area.width} height={area.height} fill="#171717" />
             {backgroundImage && <KonvaImage image={backgroundImage} width={area.imageWidth} height={area.imageHeight} />}
-            {gridLines(area.width, area.height, gridSize).map((line) => (
-              <Line key={line.key} points={line.points} stroke="#2a2a2a" strokeWidth={1} opacity={0.6} />
-            ))}
+            <GridLines width={area.width} height={area.height} cell={gridSize} />
           </Group>
         </Layer>
-        <Layer>
+        {/* Na régua os tokens não respondem: arrastar mede, não move. */}
+        <Layer listening={tool === "mover"}>
           {shownTokens.map((t) => (
             <TokenNode
               key={t.id}
@@ -302,7 +428,21 @@ export function TableCanvas({
             />
           ))}
         </Layer>
+        <Layer ref={measureLayer} listening={false}>
+          <Line ref={measureLine} visible={false} stroke="#d6a04a" lineCap="round" dash={[10, 6]} perfectDrawEnabled={false} />
+          <Label ref={measureLabel} visible={false}>
+            <Tag fill="#171717" opacity={0.9} cornerRadius={4} />
+            <Text ref={measureText} fill="#fafafa" fontStyle="bold" />
+          </Label>
+        </Layer>
       </Stage>
+      <MapToolbar
+        tool={tool}
+        onTool={chooseTool}
+        onZoomIn={() => zoomBy(1.25)}
+        onZoomOut={() => zoomBy(1 / 1.25)}
+        onFit={() => (setMenu(null), setView(fitView(area, size)))}
+      />
       {menuToken && anchor && (
         <div
           ref={menuRef}
@@ -406,6 +546,7 @@ function TokenNode({
           onMenu();
         }, 500);
       }}
+      onTouchMove={(e) => e.evt.touches.length > 1 && cancelPress()} // pinça por cima do token: não é toque longo
       onTouchEnd={cancelPress}
       onDblClick={canMove ? onOpen : undefined}
       onDblTap={canMove ? onOpen : undefined}

@@ -81,3 +81,45 @@ export function menuAnchor(cell: { x: number; y: number }, gridSize: number, sca
 /** Evento da página: abrir a ficha do token (lápis ou duplo clique no mapa). `detail`: { kind, id }. */
 export const OPEN_SHEET_EVENT = "vtt:abrir-ficha";
 export type OpenSheetDetail = { kind: "personagem" | "criatura"; id: string };
+
+// Barra do mapa: zoom, enquadrar e régua (só visuais; nada vai ao banco).
+export const ZOOM_MIN = 0.2;
+export const ZOOM_MAX = 3;
+export const clampZoom = (s: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, s));
+
+type Point = { x: number; y: number };
+export type MapView = { scale: number; pos: Point };
+
+/** Zoom em volta de um ponto da tela (ponteiro, centro da pinça ou da tela): o ponto do mapa sob ele não sai do lugar. */
+export function zoomAt(view: MapView, pointer: Point, nextScale: number): MapView {
+  const scale = clampZoom(nextScale);
+  if (scale === view.scale) return view;
+  return {
+    scale,
+    pos: {
+      x: pointer.x - ((pointer.x - view.pos.x) / view.scale) * scale,
+      y: pointer.y - ((pointer.y - view.pos.y) / view.scale) * scale,
+    },
+  };
+}
+
+/** Enquadrar: o tabuleiro inteiro na tela, centralizado, com uma margem pequena. */
+export function fitView(area: { width: number; height: number }, screen: { width: number; height: number }, margin = 16): MapView {
+  const scale = clampZoom(Math.min((screen.width - margin * 2) / area.width, (screen.height - margin * 2) / area.height));
+  return { scale, pos: { x: (screen.width - area.width * scale) / 2, y: (screen.height - area.height * scale) / 2 } };
+}
+
+/**
+ * Régua: distância em linha reta entre os centros das casas dos dois pontos (pixels do mapa), em casas, com uma casa
+ * decimal. Ponto fora do tabuleiro conta como a casa da borda (as casas do boardCells). Só para medir à vista: o
+ * movimento do combate (fatia 2) terá conta própria, de borda a borda da base (plano-combate §2.1).
+ */
+export function rulerDistance(a: Point, b: Point, gridSize: number, board: BoardCells) {
+  const cellOf = (p: Point) => ({
+    x: Math.min(board.cols - 1, Math.max(0, Math.floor(p.x / gridSize))),
+    y: Math.min(board.rows - 1, Math.max(0, Math.floor(p.y / gridSize))),
+  });
+  const from = cellOf(a);
+  const to = cellOf(b);
+  return { from, to, cells: Math.round(Math.hypot(to.x - from.x, to.y - from.y) * 10) / 10 };
+}
