@@ -342,6 +342,12 @@ describe("Storage: imagem de criatura com nome aleatório, só o Mestre da mesa"
     expect((await member.client.storage.from("character-images").list(mesa)).data ?? []).toEqual([]);
     expect((await admin.storage.from("character-images").list(`${mesa}/criaturas`)).data?.map((x) => x.name)).toEqual([file]); // o arquivo existe
     expect((await owner.client.storage.from("character-images").list(`${mesa}/criaturas`)).data?.map((x) => x.name)).toEqual([file]);
+    // remover a imagem: o Mestre apaga o arquivo; o jogador não
+    const other = `${mesa}/criaturas/${randomUUID()}`;
+    expect(await put(owner, other)).toBe(true);
+    expect((await member.client.storage.from("character-images").remove([other])).data ?? []).toEqual([]);
+    expect((await owner.client.storage.from("character-images").remove([other])).data).toHaveLength(1);
+    expect((await admin.storage.from("character-images").list(`${mesa}/criaturas`)).data?.map((x) => x.name)).toEqual([file]);
     expect(await removeTableImages(owner.client, mesa)).toBe(true); // apagar a mesa leva junto (2E)
     expect((await admin.storage.from("character-images").list(`${mesa}/criaturas`)).data).toEqual([]);
   });

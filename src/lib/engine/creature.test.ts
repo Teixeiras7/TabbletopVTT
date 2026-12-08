@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { creatureDamage, creatureLabel } from "./creature";
+import { creatureDamage, creatureLabel, healBy } from "./creature";
 
 describe("instância de criatura (Bestiário)", () => {
   it("nome: o do catálogo com o número da instância", () => {
@@ -18,6 +18,15 @@ describe("instância de criatura (Bestiário)", () => {
     expect(creatureDamage(v, { marks: [9, 9, 9, 9, 9, 9] })).toEqual({ state: { marks: [4, 3, 3, 2, 2, 1] }, debilitated: true, weakened: ["FIS", "AGI", "INT"] });
     expect(creatureDamage(v, { marks: [1, 0, 0, 0, 0, 0] })).toEqual({ state: { marks: [1, 0, 0, 0, 0, 0] }, debilitated: false, weakened: [] });
     expect(creatureDamage(v, { damage: 3 }).state).toEqual({ marks: [0, 0, 0, 0, 0, 0] }); // dano simples não vale aqui
+  });
+
+  it("contador de vitalidade simples: + cura (menos dano), − fere (mais dano); nunca abaixo de 0 nem acima do máximo", () => {
+    // healBy(máximo, dano atual, pontos) devolve o novo dano; os PV mostrados são máximo − dano
+    expect(healBy(7, 2, 1)).toBe(1); // "+": 5/7 → 6/7
+    expect(healBy(7, 2, -1)).toBe(3); // "−": 5/7 → 4/7
+    expect(healBy(7, 0, 1)).toBe(0); // já cheio: continua 7/7
+    expect(healBy(7, 7, -1)).toBe(7); // já em 0 PV: continua 0/7
+    expect(healBy(7, 9, 1)).toBe(6); // dano acima do máximo (valor velho) é preso ao limite antes
   });
 
   it("aspecto enfraquecido (p. 212): cada aspecto zerado sozinho; debilitado só com os três", () => {

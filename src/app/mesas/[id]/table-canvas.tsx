@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Circle, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text } from "react-konva";
 import type Konva from "konva";
 import { Pencil, Trash2 } from "lucide-react";
-import { confirm } from "@/components/confirm";
 import { createAuthedRealtimeClient } from "@/lib/supabase/client";
 import {
   CHARACTER_DRAG_TYPE,
@@ -218,9 +217,10 @@ export function TableCanvas({
     ownWrite();
   }
 
+  /** Tira do mapa (lixeira do menu do token): sem confirmação, o botão direito + lixeira já são duas etapas. */
   async function remove(t: TokenView) {
     const ref = refOf(t);
-    if (!ref || !(await confirm(`Tirar ${t.name} do mapa?`, { confirmLabel: "Tirar" }))) return;
+    if (!ref) return;
     setTokens((prev) => prev.filter((x) => x.id !== t.id));
     if (ref.kind === "personagem") await removeTokenAction(sceneId, ref.id);
     else await removeCreatureTokenAction(sceneId, ref.id);

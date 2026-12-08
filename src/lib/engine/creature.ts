@@ -26,3 +26,9 @@ export function creatureDamage(v: CreatureVitality, input: { damage?: number; ma
   const status = spiralStatus(branches, marks);
   return { state: { marks }, debilitated: status.debilitated, weakened: status.aspects.filter((a) => a.weakened).map((a) => a.aspect) };
 }
+
+/**
+ * Contador de vitalidade simples: `points` > 0 cura ("+": mais PV, menos dano), < 0 fere ("−"). Devolve o novo dano,
+ * sempre entre 0 e o máximo (os PV mostrados são máximo − dano).
+ */
+export const healBy = (max: number, damage: number, points: number) => Math.max(0, Math.min(max, Math.min(max, damage) - points));

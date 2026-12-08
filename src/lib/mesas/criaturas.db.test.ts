@@ -8,7 +8,7 @@ import { TAG } from "@/test/fixtures";
 import { createTestUser, deleteTestUsers } from "@/test/users";
 import { LIMITS } from "./limits";
 import { createTable, leaveTable } from "./queries";
-import { addCreatures, bestiary, creatureSheet, listCreatures, removeCreature, setCreatureDamage, setCreatureHidden, setCreatureImage } from "./creatures";
+import { addCreatures, bestiary, creatureSheet, listCreatures, removeCreature, setCreatureDamage, setCreatureHidden, setCreatureImage, removeCreatureImage, bulkCreatures } from "./creatures";
 import { placeCreatureToken, placeToken, removeCreatureToken, sceneView } from "./tokens";
 
 let master = "";
@@ -310,11 +310,101 @@ describe("imagem da criatura (por tipo, salva na mesa)", () => {
     expect((await sceneView(sceneId, player))!.tokens.find((t) => t.characterId === ch!.id)!.number).toBeNull();
   });
 
+  it("remover: só o Mestre; devolve o arquivo para apagar; sem imagem não dá erro; lista e token voltam ao disco simples", async () => {
+    const kind = "humano-arcanista";
+    const [id] = await add(kind);
+    expect(await placeCreatureToken(sceneId, id!, master, 8, 8)).toBe(true);
+    await setCreatureHidden(id!, master, false);
+    await setCreatureImage(tableId, master, kind, url("arc"), "arc");
+    const ex = await createTestUser(`${TAG} Ex imagem`);
+    await db.insert(gameTableMembers).values({ tableId, userId: ex });
+    await leaveTable(tableId, ex);
+    for (const who of [player, otherMaster, ex]) expect(await removeCreatureImage(tableId, who, kind)).toMatchObject({ ok: false });
+    expect((await listCreatures(tableId, master))!.find((x) => x.id === id)!.imageUrl).toBe(url("arc")); // nada mudou
+
+    const v = await version();
+    expect(await removeCreatureImage(tableId, master, kind)).toEqual({ ok: true, oldPath: "arc" });
+    expect(await version()).toBe(v + 1); // revelada no mapa: o jogador busca e vê o disco simples
+    expect((await listCreatures(tableId, master))!.find((x) => x.id === id)!.imageUrl).toBeNull();
+    expect((await sceneView(sceneId, player))!.tokens.find((t) => t.instanceId === id)!.imageUrl).toBeNull();
+    expect(await removeCreatureImage(tableId, master, kind)).toEqual({ ok: true, oldPath: null }); // de novo: sem erro
+    expect(await version()).toBe(v + 1);
+  });
+
+  it("remover a imagem de um tipo só oculto não avisa os jogadores", async () => {
+    const kind = "humano-ladrao";
+    const [id] = await add(kind);
+    await placeCreatureToken(sceneId, id!, master, 8, 9);
+    await setCreatureImage(tableId, master, kind, url("l"), "l");
+    const v = await version();
+    expect(await removeCreatureImage(tableId, master, kind)).toMatchObject({ ok: true });
+    expect(await version()).toBe(v);
+  });
+
   it("apagar a mesa apaga as imagens dela", async () => {
     const mesa = await newTable();
     await setCreatureImage(mesa, master, "thrullg", url("t"), "t");
     await db.execute(sql`delete from mesas where id = ${mesa}`);
     const [row] = await db.execute<{ n: number }>(sql`select count(*)::int n from imagens_criaturas where mesa_id = ${mesa}`);
     expect(row!.n).toBe(0);
+  });
+});
+
+describe("ações em lote (aba Mestre: apagar, revelar, ocultar várias)", () => {
+  const url = (n: string) => `https://exemplo.test/${n}.webp`;
+  /** Mesa nova com o jogador, a cena dela e `n` criaturas no mapa (todas ocultas). */
+  async function board(slug: string, n: number) {
+    const mesa = await newTable();
+    await db.insert(gameTableMembers).values({ tableId: mesa, userId: player });
+    const scene = (await db.select({ id: scenes.id }).from(scenes).where(eq(scenes.tableId, mesa)))[0]!.id;
+    const ids = await add(slug, Math.min(n, 10), mesa);
+    while (ids.length < n) ids.push(...(await add(slug, Math.min(n - ids.length, 10), mesa)));
+    for (const [i, id] of ids.entries()) expect(await placeCreatureToken(scene, id, master, i % 10, Math.floor(i / 10))).toBe(true);
+    return { mesa, scene, ids };
+  }
+  const count = async (mesa: string) =>
+    (await db.execute<{ n: number }>(sql`select count(*)::int n from criaturas_instancias where mesa_id = ${mesa}`))[0]!.n;
+
+  it("revelar 5 em lote avisa o jogador uma vez só; ocultar também", async () => {
+    const { mesa, scene, ids } = await board("mawg-escavador", 5);
+    let v = await version(scene);
+    expect(await bulkCreatures(mesa, master, ids, "revelar")).toEqual({ ok: true, count: 5 });
+    expect(await version(scene)).toBe(++v);
+    expect((await sceneView(scene, player))!.tokens.filter((t) => t.kind === "criatura")).toHaveLength(5);
+    expect(await bulkCreatures(mesa, master, ids, "ocultar")).toEqual({ ok: true, count: 5 });
+    expect(await version(scene)).toBe(++v);
+    expect((await sceneView(scene, player))!.tokens.filter((t) => t.kind === "criatura")).toHaveLength(0);
+    expect(await setCreatureDamage(ids[0]!, master, { damage: 1 })).toEqual({ ok: true }); // dano continua sem avisar
+    expect(await version(scene)).toBe(v);
+  });
+
+  it("apagar 30 no mapa: some tudo, um aviso só; a imagem do tipo fica na mesa", async () => {
+    const { mesa, scene, ids } = await board("servo-erguido", 30);
+    await setCreatureImage(mesa, master, "servo-erguido", url("se"), "se");
+    const v = await version(scene);
+    expect(await bulkCreatures(mesa, master, ids, "apagar")).toEqual({ ok: true, count: 30 });
+    expect(await version(scene)).toBe(v + 1);
+    expect(await count(mesa)).toBe(0);
+    expect((await sceneView(scene, master))!.tokens).toHaveLength(0);
+    const [again] = await add("servo-erguido", 1, mesa);
+    expect((await listCreatures(mesa, master))!.find((x) => x.id === again)!.imageUrl).toBe(url("se"));
+  });
+
+  it("só o Mestre da mesa; id de outra mesa recusa o pedido inteiro sem mexer em nada; lista vazia ou acima do teto é recusada", async () => {
+    const { mesa, ids } = await board("thrullg", 3);
+    const [foreign] = await add("thrullg"); // da mesa principal
+    const ex = await createTestUser(`${TAG} Ex lote`);
+    await db.insert(gameTableMembers).values({ tableId: mesa, userId: ex });
+    await leaveTable(mesa, ex);
+    for (const who of [player, otherMaster, ex]) expect(await bulkCreatures(mesa, who, ids, "apagar")).toMatchObject({ ok: false });
+    expect(await bulkCreatures(mesa, master, [...ids, foreign!], "apagar")).toMatchObject({ ok: false });
+    expect(await bulkCreatures(mesa, master, [...ids, foreign!], "revelar")).toMatchObject({ ok: false });
+    expect(await count(mesa)).toBe(3);
+    expect((await listCreatures(mesa, master))!.every((x) => x.hidden)).toBe(true);
+    expect(await stateOf(foreign!)).toEqual({});
+    expect(await bulkCreatures(mesa, master, [], "apagar")).toMatchObject({ ok: false });
+    const tooMany = Array.from({ length: LIMITS.creaturesPerTable + 1 }, () => ids[0]!);
+    expect(await bulkCreatures(mesa, master, tooMany, "apagar")).toMatchObject({ ok: false });
+    expect(await bulkCreatures(mesa, master, [ids[0]!, ids[0]!], "apagar")).toEqual({ ok: true, count: 1 }); // repetido conta uma vez
   });
 });

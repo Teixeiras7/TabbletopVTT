@@ -8,14 +8,16 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import type { CreatureEntry, CreatureVitality } from "@/lib/catalog/schemas";
 import { ATTRIBUTE_LABELS, WEAKENED_EFFECT, spiralBranches, spiralStatus } from "@/lib/engine/character";
-import { creatureDamage, type CreatureState } from "@/lib/engine/creature";
+import { creatureDamage, healBy, type CreatureState } from "@/lib/engine/creature";
 import { CREATURE_DRAG_TYPE, OPEN_SHEET_EVENT, SCENE_CHANGED_EVENT, type OpenSheetDetail } from "@/lib/mesas/map";
 import { IMAGE_HINT, prepareImage } from "@/lib/mesas/prepare-image";
-import type { BestiaryEntry, CreatureListItem, CreatureSheet } from "@/lib/mesas/creatures";
+import type { BestiaryEntry, BulkAction, CreatureListItem, CreatureSheet } from "@/lib/mesas/creatures";
 import { cn } from "@/lib/utils";
 import {
   addCreaturesAction,
   bestiaryAction,
+  bulkCreaturesAction,
+  removeCreatureImageAction,
   creatureSheetAction,
   listCreaturesAction,
   removeCreatureAction,
@@ -31,6 +33,8 @@ type Result = { ok: boolean; error?: string };
 /** Revelar, ocultar e apagar mudam o mapa: ele busca na hora (o aviso do Realtime também chega). */
 const sceneChanged = () => window.dispatchEvent(new Event(SCENE_CHANGED_EVENT));
 const NO_MARKS = [0, 0, 0, 0, 0, 0];
+/** "Thrullg #2" → "Thrullg" (o tipo, para "Selecionar todas do tipo"). */
+const typeName = (label: string) => label.replace(/ #\d+$/, "");
 
 /** Quanto resta, para a linha da lista: por aspecto na espiral ("FIS 8/10 · …"), PV no valor simples. */
 function healthOf(v: CreatureVitality, state: CreatureState) {
@@ -54,6 +58,19 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
   const [picking, setPicking] = useState(false);
   const [sheetId, setSheetId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Seleção para as ações em lote (só ids que ainda estão na lista contam).
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const selected = list?.filter((c) => picked.has(c.id)) ?? [];
+  const types = [...new Map(list?.map((c) => [c.creatureId, typeName(c.label)])).entries()];
+  const toggle = (ids: string[], on: boolean) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
 
   const reload = useCallback(() => listCreaturesAction(tableId).then(setList, () => setList(null)), [tableId]);
   useEffect(() => {
@@ -77,6 +94,16 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
     sceneChanged();
   }
 
+  async function bulk(action: BulkAction) {
+    const ids = selected.map((c) => c.id);
+    if (action === "apagar") {
+      const many = ids.length === 1 ? "1 criatura" : `${ids.length} criaturas`;
+      if (!(await confirm(`Apagar ${many}?`, { message: "Saem da mesa e do mapa. A imagem de cada tipo continua salva na mesa.", confirmLabel: "Apagar" }))) return;
+    }
+    await run(() => bulkCreaturesAction(tableId, ids, action));
+    if (action === "apagar") setPicked(new Set());
+  }
+
   async function remove(c: CreatureListItem) {
     if (!(await confirm(`Apagar ${c.label}?`, { message: "Sai da mesa e do mapa.", confirmLabel: "Apagar" }))) return;
     await run(() => removeCreatureAction(c.id));
@@ -98,6 +125,51 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
       )}
       {list?.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma criatura na mesa. Adicione pelo Bestiário.</p>}
       {!!list?.length && <p className="text-xs text-muted-foreground">Arraste para o mapa. Começam ocultas: só você as vê até revelar.</p>}
+      {!!list?.length && (
+        <div className="space-y-1.5 rounded-md border border-border px-2 py-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex min-h-9 cursor-pointer items-center gap-2 pr-1 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={selected.length === list.length}
+                ref={(el) => {
+                  if (el) el.indeterminate = selected.length > 0 && selected.length < list.length;
+                }}
+                onChange={(e) => toggle(list.map((c) => c.id), e.target.checked)}
+              />
+              Todas
+            </label>
+            <select
+              aria-label="Selecionar todas deste tipo"
+              value=""
+              onChange={(e) => toggle(list.filter((c) => c.creatureId === e.target.value).map((c) => c.id), true)}
+              className="h-9 min-w-0 flex-1 rounded-md border border-input bg-card px-2 text-sm"
+            >
+              <option value="">Selecionar todas do tipo…</option>
+              {types.map(([slug, name]) => (
+                <option key={slug} value={slug}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {selected.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="Ações nas criaturas selecionadas">
+              <span className="mr-auto text-xs text-muted-foreground tabular-nums">{selected.length} selecionada{selected.length > 1 ? "s" : ""}</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => void bulk("revelar")}>
+                <Eye className="size-4" /> Revelar
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void bulk("ocultar")}>
+                <EyeOff className="size-4" /> Ocultar
+              </Button>
+              <Button type="button" size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => void bulk("apagar")}>
+                <Trash2 className="size-4" /> Apagar
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       <ul className="space-y-0.5">
         {list?.map((c) => {
           const health = c.vitality && healthOf(c.vitality, c.state);
@@ -111,6 +183,9 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
               }}
               className="group flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 pl-1 hover:bg-accent/40"
             >
+              <label className="-my-0.5 flex size-9 shrink-0 cursor-pointer items-center justify-center" title="Selecionar">
+                <input type="checkbox" className="size-4 accent-primary" checked={picked.has(c.id)} onChange={(e) => toggle([c.id], e.target.checked)} aria-label={`Selecionar ${c.label}`} />
+              </label>
               <GripVertical className="size-4 shrink-0 cursor-grab text-muted-foreground" aria-hidden />
               <Avatar name={c.label} imageUrl={c.imageUrl} className={cn("size-8 shrink-0 rounded-full object-cover text-sm", c.hidden && "opacity-60")} />
               <button
@@ -351,24 +426,44 @@ function CreatureSheetDialog({ id, onClose, onChanged }: { id: string; onClose: 
     }
   }
 
+  async function removeImage() {
+    if (!sheet) return;
+    const name = typeName(sheet.label);
+    if (!(await confirm(`Remover a imagem de ${name}?`, { message: "Todas as criaturas deste tipo na mesa voltam ao disco com a inicial.", confirmLabel: "Remover" }))) return;
+    setUploading(true);
+    const r = await removeCreatureImageAction(sheet.tableId, sheet.creature.slug).catch(() => ({ ok: false as const, error: "Sem conexão." }));
+    setUploading(false);
+    setImageError(r.ok ? null : r.error);
+    if (r.ok) {
+      setSheet((s) => s && { ...s, imageUrl: null });
+      onChanged();
+      sceneChanged();
+    }
+  }
+
   const c = sheet?.creature;
   return (
     <Dialog modal={false} open onOpenChange={(o) => !o && onClose()}>
       <DialogContent floating className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
         <header className="flex shrink-0 items-center gap-4 border-b border-border px-6 pt-5 pb-4">
-          {sheet && (
-            <label className="group relative shrink-0 cursor-pointer" title={sheet.imageUrl ? "Trocar imagem" : "Enviar imagem"}>
-              <Avatar name={sheet.label} imageUrl={sheet.imageUrl} className="size-16 rounded-full object-cover" />
-              <span className="absolute inset-0 flex items-center justify-center rounded-full bg-background/70 text-[11px] font-medium opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                {uploading ? "Enviando…" : sheet.imageUrl ? "Trocar" : "Imagem"}
-              </span>
-              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={uploading} onChange={upload} aria-label="Imagem desta criatura na mesa" />
-            </label>
-          )}
+          {sheet && <Avatar name={sheet.label} imageUrl={sheet.imageUrl} className="size-16 shrink-0 rounded-full object-cover" />}
           <div className="min-w-0">
             <DialogTitle className="text-xl font-semibold tracking-tight">{sheet?.label ?? "Criatura"}</DialogTitle>
             <DialogDescription className="mt-1">{c ? `${subtitle(c)}${sheet?.hidden ? " · oculta" : " · revelada"}` : "Ficha do Bestiário"}</DialogDescription>
-            {sheet && <p className="mt-1 text-xs text-muted-foreground">Imagem de todas as criaturas deste tipo na mesa. {IMAGE_HINT.character}</p>}
+            {sheet && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <label className="inline-flex h-8 cursor-pointer items-center rounded-md border border-input px-3 text-xs font-medium hover:bg-accent">
+                  {uploading ? "Enviando…" : sheet.imageUrl ? "Trocar imagem" : "Enviar imagem"}
+                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={uploading} onChange={upload} />
+                </label>
+                {sheet.imageUrl && (
+                  <Button type="button" size="sm" variant="outline" className="h-8 text-xs" disabled={uploading} onClick={() => void removeImage()}>
+                    Remover imagem
+                  </Button>
+                )}
+              </div>
+            )}
+            {sheet && <p className="mt-1.5 text-xs text-muted-foreground">Imagem de todas as criaturas deste tipo na mesa. {IMAGE_HINT.character}</p>}
             {imageError && <p role="alert" className="mt-1 text-xs text-destructive">{imageError}</p>}
           </div>
         </header>
@@ -542,21 +637,25 @@ function StatRow({ items }: { items: (readonly [string, number | null])[] }) {
   );
 }
 
-/** Vitalidade de valor simples: dano marcado de 0 até o valor (debilitado no máximo). */
+/**
+ * Vitalidade de valor simples, em PV restantes ("5/7 PV"): "−" tira 1 PV (marca dano), "+" devolve 1 PV. Guarda o
+ * dano (0 até o valor; sem PV = debilitado).
+ */
 function DamageCounter({ max, damage, onChange }: { max: number; damage: number; onChange: (n: number) => void }) {
+  const left = max - Math.min(max, damage);
   return (
     <div className="flex items-center gap-3">
-      <Button type="button" variant="outline" size="icon" aria-label="Tirar 1 de dano" disabled={damage <= 0} onClick={() => onChange(damage - 1)}>
+      <Button type="button" variant="outline" size="icon" aria-label="Tirar 1 PV (marcar dano)" disabled={left <= 0} onClick={() => onChange(healBy(max, damage, -1))}>
         <Minus className="size-4" />
       </Button>
       <div className="min-w-28 text-center">
         <p className="font-serif text-2xl tabular-nums">
-          {max - damage}
-          <span className="text-base text-muted-foreground"> / {max}</span>
+          {left}
+          <span className="text-base text-muted-foreground">/{max} PV</span>
         </p>
-        <p className={cn("text-xs", damage >= max ? "text-destructive" : "text-muted-foreground")}>{damage >= max ? "sem vitalidade" : `${damage} de dano`}</p>
+        <p className={cn("text-xs", left <= 0 ? "text-destructive" : "text-muted-foreground")}>{left <= 0 ? "sem vitalidade" : damage > 0 ? `${damage} de dano` : "sem dano"}</p>
       </div>
-      <Button type="button" variant="outline" size="icon" aria-label="Marcar 1 de dano" disabled={damage >= max} onClick={() => onChange(damage + 1)}>
+      <Button type="button" variant="outline" size="icon" aria-label="Devolver 1 PV (curar)" disabled={left >= max} onClick={() => onChange(healBy(max, damage, 1))}>
         <Plus className="size-4" />
       </Button>
     </div>

@@ -6,7 +6,7 @@ import { getCatalog, getCreatures } from "@/lib/catalog/db";
 import type { CreatureEntry, CreatureVitality } from "@/lib/catalog/schemas";
 import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
 import { creatureDamage, creatureLabel, type CreatureState } from "@/lib/engine/creature";
-import { limitMessage } from "./limits";
+import { LIMITS, limitMessage } from "./limits";
 
 // Criaturas do Bestiário na mesa (fatia 1b). Tudo só para o Mestre: o jogador não lista, não vê a ficha, não revela,
 // não ajusta e não apaga. Nada daqui vai para o chat (revelaria uma criatura oculta).
@@ -168,6 +168,23 @@ export async function setCreatureImage(
   return { ok: true, oldPath: row?.old ?? null };
 }
 
+/**
+ * Tira a imagem do tipo de criatura da mesa (os tokens voltam ao disco com a inicial). Só o Mestre. Devolve o caminho
+ * do arquivo para apagar (null se não havia imagem: não é erro). No mesmo comando sobe a versão das cenas com token
+ * REVELADO desse tipo (como a trigger da 0039 faz ao gravar; aqui sem migration: só o servidor apaga a linha).
+ */
+export async function removeCreatureImage(tableId: string, userId: string, slug: string): Promise<{ ok: true; oldPath: string | null } | { ok: false; error: string }> {
+  if (!(await isMasterOf(tableId, userId))) return MASTER_ONLY;
+  const [row] = await db.execute<{ old: string | null }>(sql`
+    with gone as (delete from ${creatureImages} where mesa_id = ${tableId} and criatura_id = ${slug} returning caminho),
+    bump as (
+      update cenas set versao = versao + 1 where exists (select 1 from gone) and id in (
+        select t.cena_id from tokens t join ${creatureInstances} i on i.id = t.instancia_id
+        where i.mesa_id = ${tableId} and i.criatura_id = ${slug} and not i.oculta))
+    select (select caminho from gone) as old`);
+  return { ok: true, oldPath: row?.old ?? null };
+}
+
 /** Revelar (todos da mesa passam a ver o token) ou ocultar de novo. */
 export async function setCreatureHidden(id: string, userId: string, hidden: boolean): Promise<Result> {
   if (!(await ownInstance(id, userId))) return MASTER_ONLY;
@@ -190,6 +207,32 @@ export async function setCreatureDamage(id: string, userId: string, input: { dam
     .set({ state: sql`(${creatureInstances.state} - 'damage' - 'marks') || ${JSON.stringify(state)}::jsonb` })
     .where(eq(creatureInstances.id, id));
   return { ok: true };
+}
+
+export type BulkAction = "apagar" | "revelar" | "ocultar";
+
+/**
+ * Apagar, revelar ou ocultar várias criaturas da mesa (seleção na aba Mestre), num comando SQL só. Só o Mestre; de 1 até
+ * o teto da mesa; id repetido conta uma vez. Se algum id não for desta mesa, nada muda (o pedido inteiro é recusado).
+ * O mapa recebe UM aviso: apagar tira os tokens num passo só antes das instâncias (a cascata, por instância, já não
+ * acha token); revelar/ocultar avisam pela trigger por comando (0040).
+ */
+export async function bulkCreatures(tableId: string, userId: string, ids: string[], action: BulkAction): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
+  if (ids.length === 0 || ids.length > LIMITS.creaturesPerTable) return { ok: false, error: "Selecione as criaturas." };
+  if (!(await isMasterOf(tableId, userId))) return MASTER_ONLY;
+  const unique = [...new Set(ids)];
+  const list = sql.join(unique.map((id) => sql`${id}::uuid`), sql`, `);
+  const change =
+    action === "apagar"
+      ? sql`tk as (delete from tokens where instancia_id in (select id from alvo) and (select ok from conf)),
+             feito as (delete from ${creatureInstances} where id in (select id from alvo) and (select ok from conf) returning id)`
+      : sql`feito as (update ${creatureInstances} set oculta = ${action === "ocultar"} where id in (select id from alvo) and (select ok from conf) returning id)`;
+  const [row] = await db.execute<{ ok: boolean; n: number }>(sql`
+    with alvo as (select id from ${creatureInstances} where mesa_id = ${tableId} and id in (${list})),
+    conf as (select count(*) = ${unique.length} as ok from alvo),
+    ${change}
+    select (select ok from conf) as ok, (select count(*)::int from feito) as n`);
+  return row?.ok ? { ok: true, count: row.n } : { ok: false, error: "Alguma criatura não é desta mesa." };
 }
 
 /** Tira a criatura da mesa (e do mapa, pela cascata). */

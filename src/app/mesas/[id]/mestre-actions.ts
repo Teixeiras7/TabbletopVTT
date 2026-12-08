@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { mesaIdSchema } from "@/lib/mesas/schemas";
 import { IMAGE_KINDS } from "@/lib/mesas/images";
+import { LIMITS } from "@/lib/mesas/limits";
 import { readImage, storagePath, uploadImage } from "@/lib/mesas/storage";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { giveXp, listXp, type XpCharacter } from "@/lib/mesas/xp";
@@ -14,6 +15,9 @@ import {
   creatureSheet,
   listCreatures,
   removeCreature,
+  removeCreatureImage,
+  bulkCreatures,
+  type BulkAction,
   setCreatureDamage,
   setCreatureHidden,
   setCreatureImage,
@@ -119,4 +123,25 @@ export async function uploadCreatureImageAction(tableId: string, slug: string, f
   }
   if (saved.oldPath) await bucket.remove([saved.oldPath]); // falhando, sobra na pasta da mesa e sai ao apagar a mesa
   return { ok: true, imageUrl };
+}
+
+/** Tira a imagem do tipo de criatura da mesa: apaga a linha (só o Mestre) e depois o arquivo, como o próprio Mestre. */
+export async function removeCreatureImageAction(tableId: string, slug: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireUser();
+  const p = z.object({ tableId: mesaIdSchema, slug: creatureSlugSchema }).safeParse({ tableId, slug });
+  if (!p.success) return invalid;
+  const r = await removeCreatureImage(p.data.tableId, user.id, p.data.slug);
+  if (!r.ok) return r;
+  // falhando, o arquivo sobra na pasta da mesa (nome que ninguém conhece) e sai ao apagar a mesa
+  if (r.oldPath) await (await createSupabaseServerClient()).storage.from(IMAGE_KINDS.character.bucket).remove([r.oldPath]);
+  return { ok: true };
+}
+
+/** Apagar, revelar ou ocultar as criaturas selecionadas, num pedido só (o servidor confere tudo de novo). */
+export async function bulkCreaturesAction(tableId: string, ids: string[], action: BulkAction) {
+  const user = await requireUser();
+  const p = z
+    .object({ tableId: mesaIdSchema, ids: z.array(instanceIdSchema).min(1).max(LIMITS.creaturesPerTable), action: z.enum(["apagar", "revelar", "ocultar"]) })
+    .safeParse({ tableId, ids, action });
+  return p.success ? bulkCreatures(p.data.tableId, user.id, p.data.ids, p.data.action) : invalid;
 }

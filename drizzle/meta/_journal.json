@@ -281,6 +281,13 @@
       "when": 1796688739836,
       "tag": "0039_imagens_criaturas",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796690337837,
+      "tag": "0040_revelar_em_lote",
+      "breakpoints": true
     }
   ]
 }
