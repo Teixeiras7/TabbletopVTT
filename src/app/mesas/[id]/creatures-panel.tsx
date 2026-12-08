@@ -127,45 +127,46 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
       {!!list?.length && <p className="text-xs text-muted-foreground">Arraste para o mapa. Começam ocultas: só você as vê até revelar.</p>}
       {!!list?.length && (
         <div className="space-y-1.5 rounded-md border border-border px-2 py-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex min-h-9 cursor-pointer items-center gap-2 pr-1 text-sm">
-              <input
-                type="checkbox"
-                className="size-4 accent-primary"
-                checked={selected.length === list.length}
-                ref={(el) => {
-                  if (el) el.indeterminate = selected.length > 0 && selected.length < list.length;
-                }}
-                onChange={(e) => toggle(list.map((c) => c.id), e.target.checked)}
-              />
-              Todas
-            </label>
-            <select
-              aria-label="Selecionar todas deste tipo"
-              value=""
-              onChange={(e) => toggle(list.filter((c) => c.creatureId === e.target.value).map((c) => c.id), true)}
-              className="h-9 min-w-0 flex-1 rounded-md border border-input bg-card px-2 text-sm"
-            >
-              <option value="">Selecionar todas do tipo…</option>
-              {types.map(([slug, name]) => (
-                <option key={slug} value={slug}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={selected.length === list.length}
+              ref={(el) => {
+                if (el) el.indeterminate = selected.length > 0 && selected.length < list.length;
+              }}
+              onChange={(e) => toggle(list.map((c) => c.id), e.target.checked)}
+            />
+            Todas
+          </label>
+          <select
+            aria-label="Selecionar todas deste tipo"
+            value=""
+            onChange={(e) => toggle(list.filter((c) => c.creatureId === e.target.value).map((c) => c.id), true)}
+            className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
+          >
+            <option value="">Selecionar todas do tipo…</option>
+            {types.map(([slug, name]) => (
+              <option key={slug} value={slug}>
+                {name}
+              </option>
+            ))}
+          </select>
           {selected.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="Ações nas criaturas selecionadas">
-              <span className="mr-auto text-xs text-muted-foreground tabular-nums">{selected.length} selecionada{selected.length > 1 ? "s" : ""}</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => void bulk("revelar")}>
-                <Eye className="size-4" /> Revelar
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => void bulk("ocultar")}>
-                <EyeOff className="size-4" /> Ocultar
-              </Button>
-              <Button type="button" size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => void bulk("apagar")}>
-                <Trash2 className="size-4" /> Apagar
-              </Button>
+            <div className="space-y-1.5" role="toolbar" aria-label="Ações nas criaturas selecionadas">
+              <p className="text-xs text-muted-foreground tabular-nums">{selected.length} selecionada{selected.length > 1 ? "s" : ""}</p>
+              {/* Três na mesma linha quando cabem; senão quebram, sempre em largura cheia (barra estreita e celular). */}
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-1.5">
+                <Button type="button" size="sm" variant="outline" className="w-full" onClick={() => void bulk("revelar")}>
+                  <Eye className="size-4" /> Revelar
+                </Button>
+                <Button type="button" size="sm" variant="outline" className="w-full" onClick={() => void bulk("ocultar")}>
+                  <EyeOff className="size-4" /> Ocultar
+                </Button>
+                <Button type="button" size="sm" variant="outline" className="w-full text-destructive hover:text-destructive" onClick={() => void bulk("apagar")}>
+                  <Trash2 className="size-4" /> Apagar
+                </Button>
+              </div>
             </div>
           )}
         </div>
@@ -194,9 +195,9 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
                 title="Abrir a ficha"
                 className={cn("min-w-0 flex-1 py-1 text-left text-sm hover:text-primary", c.hidden && "text-muted-foreground")}
               >
-                <span className="block truncate">{c.label}</span>
+                <span className="block break-words">{c.label}</span>
                 {health && (
-                  <span className={cn("block truncate text-xs tabular-nums", health.hurt ? "text-destructive" : "text-muted-foreground")}>{health.text}</span>
+                  <span className={cn("block break-words text-xs tabular-nums", health.hurt ? "text-destructive" : "text-muted-foreground")}>{health.text}</span>
                 )}
               </button>
               <button

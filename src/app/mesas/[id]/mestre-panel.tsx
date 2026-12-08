@@ -53,11 +53,11 @@ export function MestrePanel({
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">Ferramentas que só o Mestre vê.</p>
-      <div className="flex gap-2">
+      <div className="space-y-2">
         <Button
           type="button"
           variant="outline"
-          className="min-w-0 flex-1 justify-start"
+          className="w-full justify-start"
           disabled={!sceneId || starting}
           onClick={() => void startCombat()}
         >
@@ -67,7 +67,7 @@ export function MestrePanel({
           aria-label="Como o combate começa"
           value={ambush}
           onChange={(e) => setAmbush(e.target.value as "" | AmbushSide)}
-          className="h-9 shrink-0 rounded-md border border-input bg-card px-2 text-sm"
+          className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
         >
           <option value="">Normal</option>
           <option value="personagens">Emboscada dos jogadores</option>
