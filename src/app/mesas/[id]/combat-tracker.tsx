@@ -35,7 +35,7 @@ export function CombatTracker({
   const [error, setError] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
 
-  async function run(action: "end-turn" | "end") {
+  async function run(action: "end-turn" | "end" | "detected") {
     if (action === "end" && !(await confirm("Encerrar o combate?", { confirmLabel: "Encerrar" }))) return;
     if (!combat) return;
     setBusy(true);
@@ -93,6 +93,12 @@ export function CombatTracker({
           </button>
         )}
       </header>
+      {combat.surprise && (
+        <p className="border-b border-border px-3 py-1.5 text-xs text-primary">
+          Rodada surpresa · +2 nos ataques (pelas costas)
+          {isMaster && combat.surprise.side === "criaturas" && <span className="text-muted-foreground"> · os jogadores ainda não veem</span>}
+        </p>
+      )}
       {!collapsed && (
         <>
           <ol className="max-h-72 overflow-y-auto py-1">
@@ -135,11 +141,26 @@ export function CombatTracker({
               </li>
             ))}
           </ol>
-          {canEnd && (
-            <div className="border-t border-border p-2">
-              <Button type="button" size="sm" className="w-full" disabled={busy} onClick={() => run("end-turn")}>
-                Encerrar turno{current && owner !== currentUserId ? ` de ${current.name}` : ""}
-              </Button>
+          {(canEnd || (isMaster && combat.surprise)) && (
+            <div className="space-y-2 border-t border-border p-2">
+              {canEnd && (
+                <Button type="button" size="sm" className="w-full" disabled={busy} onClick={() => run("end-turn")}>
+                  Encerrar turno{current && owner !== currentUserId ? ` de ${current.name}` : ""}
+                </Button>
+              )}
+              {isMaster && combat.surprise && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  disabled={busy}
+                  title="O inimigo percebeu: a iniciativa é rolada de novo para todos e a batalha começa"
+                  onClick={() => run("detected")}
+                >
+                  Detectados
+                </Button>
+              )}
             </div>
           )}
         </>

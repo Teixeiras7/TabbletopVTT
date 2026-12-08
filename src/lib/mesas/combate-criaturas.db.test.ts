@@ -13,7 +13,7 @@ import { createTestUser, deleteTestUsers } from "@/test/users";
 import { createTable } from "./queries";
 import { addCreatures, setCreatureHidden } from "./creatures";
 import { placeCreatureToken, placeToken, sceneView } from "./tokens";
-import { endCombat, endTurn, setInitiativeTotal, startCombat } from "./combat";
+import { detected, endCombat, endTurn, setInitiativeTotal, startCombat } from "./combat";
 
 let master = "";
 let player = "";
@@ -148,6 +148,62 @@ describe("Mestre corrige o total", () => {
     expect(await setInitiativeTotal(sceneId, master, { round: 9, entry: seen.entry }, `criatura:${t}`, 5)).toEqual({ ok: false, error: CHANGED_MEANWHILE });
     expect(await setInitiativeTotal(sceneId, master, seen, `criatura:${t}`, 120)).toMatchObject({ ok: false });
     await endCombat(sceneId, master, seen);
+    expect(await combat(sceneId)).toBeNull();
+  });
+});
+
+describe("emboscada: rodada surpresa (p. 197)", () => {
+  const chatCount = async (tableId: string) => (await db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.tableId, tableId))).length;
+
+  it("jogadores emboscam: só eles rolam; sem detecção vem outra rodada surpresa; Detectados rola todos e começa a batalha", async () => {
+    const { tableId, sceneId, character, ids } = await arena("thrullg");
+    expect(await startCombat(sceneId, player, "personagens")).toMatchObject({ ok: false }); // só o Mestre
+    expect(await startCombat(sceneId, master, "personagens")).toEqual({ ok: true });
+    let state = (await combat(sceneId))!;
+    expect(state).toMatchObject({ round: 1, turn: 0, surprise: { side: "personagens" } });
+    expect(state.order.map(entryKey)).toEqual([`personagem:${character}`]);
+    expect((await sceneView(sceneId, player))!.combat).toMatchObject({ surprise: { side: "personagens" } }); // o jogador vê a surpresa
+    expect(await chatCount(tableId)).toBe(1);
+
+    // a rodada surpresa acaba sem detecção: outra rodada surpresa (a criatura continua fora)
+    expect(await endTurn(sceneId, player, seenTurn(state)!)).toEqual({ ok: true });
+    state = (await combat(sceneId))!;
+    expect(state).toMatchObject({ round: 2, surprise: { side: "personagens" } });
+    expect(state.order).toHaveLength(1);
+
+    expect(await detected(sceneId, player, seenTurn(state)!)).toMatchObject({ ok: false }); // só o Mestre
+    expect(await detected(sceneId, master, { round: 1, entry: seenTurn(state)!.entry })).toEqual({ ok: false, error: CHANGED_MEANWHILE });
+    expect(await detected(sceneId, master, seenTurn(state)!)).toEqual({ ok: true });
+    state = (await combat(sceneId))!;
+    expect(state.surprise).toBeUndefined();
+    expect(state).toMatchObject({ round: 1, turn: 0 });
+    expect(state.order.map(entryKey).sort()).toEqual([`personagem:${character}`, `criatura:${ids[0]}`].sort());
+    expect(await chatCount(tableId)).toBe(2); // a nova iniciativa do personagem; a da criatura não vai ao chat
+    expect(await detected(sceneId, master, seenTurn(state)!)).toMatchObject({ ok: false }); // já não há surpresa
+  });
+
+  it("criaturas emboscam: o jogador não vê o combate (nem revelada) até Detectados; só o Mestre encerra os turnos", async () => {
+    const { tableId, sceneId, character, ids } = await arena("thrullg");
+    const [t] = ids as [string];
+    await setCreatureHidden(t, master, false);
+    expect(await startCombat(sceneId, master, "criaturas")).toEqual({ ok: true });
+    const state = (await combat(sceneId))!;
+    expect(state.order.map(entryKey)).toEqual([`criatura:${t}`]);
+    const mine = (await sceneView(sceneId, player))!;
+    expect(mine.combat).toBeNull();
+    expect((await sceneView(sceneId, master))!.combat).toMatchObject({ surprise: { side: "criaturas" } });
+    expect(await chatCount(tableId)).toBe(0); // nada vai ao chat
+    expect(await endTurn(sceneId, player, seenTurn(state)!)).toMatchObject({ ok: false });
+
+    expect(await detected(sceneId, master, seenTurn(state)!)).toEqual({ ok: true });
+    const view = (await sceneView(sceneId, player))!.combat!;
+    expect(view.surprise).toBeUndefined();
+    expect(view.order.map(entryKey).sort()).toEqual([`personagem:${character}`, `criatura:${t}`].sort());
+  });
+
+  it("emboscada sem ninguém do lado emboscador no mapa não começa", async () => {
+    const { sceneId } = await arena();
+    expect(await startCombat(sceneId, master, "criaturas")).toMatchObject({ ok: false });
     expect(await combat(sceneId)).toBeNull();
   });
 });

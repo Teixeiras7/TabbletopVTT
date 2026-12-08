@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { XpCharacter } from "@/lib/mesas/xp";
+import type { AmbushSide } from "@/lib/engine/combat";
 import { cn } from "@/lib/utils";
 import { giveXpAction, listXpAction } from "./mestre-actions";
 import { combatAction } from "./actions";
@@ -37,28 +38,42 @@ export function MestrePanel({
   const [open, setOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const [combatError, setCombatError] = useState<string | null>(null);
+  const [ambush, setAmbush] = useState<"" | AmbushSide>("");
 
-  // Iniciar: todos no mapa rolam iniciativa e a lista de turnos aparece para todos. Encerrar fica na lista de turnos
-  // (ela mostra a vez, que vai junto no pedido).
+  // Iniciar: todos no mapa rolam iniciativa e a lista de turnos aparece para todos. Emboscada (p. 197): só o lado
+  // emboscador rola e age até "Detectados", na lista de turnos. Encerrar também fica lá (ela mostra a vez, que vai
+  // junto no pedido).
   async function startCombat() {
     if (!sceneId) return;
     setStarting(true);
-    const result = await combatAction(sceneId, "start");
+    const result = await combatAction(sceneId, "start", undefined, ambush || undefined);
     setStarting(false);
     setCombatError(result.ok ? null : result.error);
   }
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">Ferramentas que só o Mestre vê.</p>
-      <Button
-        type="button"
-        variant="outline"
-        className="w-full justify-start"
-        disabled={!sceneId || starting}
-        onClick={() => void startCombat()}
-      >
-        <Swords className="size-4" /> {starting ? "Aguarde…" : "Iniciar combate"}
-      </Button>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="min-w-0 flex-1 justify-start"
+          disabled={!sceneId || starting}
+          onClick={() => void startCombat()}
+        >
+          <Swords className="size-4" /> {starting ? "Aguarde…" : "Iniciar combate"}
+        </Button>
+        <select
+          aria-label="Como o combate começa"
+          value={ambush}
+          onChange={(e) => setAmbush(e.target.value as "" | AmbushSide)}
+          className="h-9 shrink-0 rounded-md border border-input bg-card px-2 text-sm"
+        >
+          <option value="">Normal</option>
+          <option value="personagens">Emboscada dos jogadores</option>
+          <option value="criaturas">Emboscada das criaturas</option>
+        </select>
+      </div>
       {combatError && <p className="text-xs text-destructive">{combatError}</p>}
       <Button type="button" variant="outline" className="w-full justify-start" onClick={() => setOpen(true)}>
         <Award className="size-4" /> XP

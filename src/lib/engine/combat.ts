@@ -5,11 +5,18 @@ import { rollDice, type RandomSource } from "./dice";
 
 export type EntryKind = "personagem" | "criatura";
 export type Initiative = { tipo: EntryKind; id: string; name: string; rolls: number[]; bonus: number; total: number };
+/** Quem embosca na rodada surpresa (p. 197): os personagens dos jogadores ou as criaturas do Mestre. */
+export type AmbushSide = "personagens" | "criaturas";
 /**
+ * `surprise`: rodada surpresa em andamento (só o lado emboscador está na ordem; sem detecção, outra rodada surpresa
+ * começa; "Detectados" rola a iniciativa de todos e começa a batalha).
  * `hiddenTurn`: só na visão do jogador (combatFor), quando a vez é de uma criatura oculta; aí `turn` conta quantos da
  * lista já agiram nesta rodada e nenhum deles é o da vez.
  */
-export type CombatState = { round: number; turn: number; order: Initiative[]; hiddenTurn?: true };
+export type CombatState = { round: number; turn: number; order: Initiative[]; surprise?: { side: AmbushSide }; hiddenTurn?: true };
+
+/** De que lado está a entrada (personagem = jogadores; criatura = Mestre). */
+export const sideOf = (i: { tipo: EntryKind }): AmbushSide => (i.tipo === "personagem" ? "personagens" : "criaturas");
 
 /** Chave de uma entrada da iniciativa. */
 export type EntryKey = { tipo: EntryKind; id: string };
@@ -70,8 +77,8 @@ export function nextTurn(state: CombatState, onMap: Set<string>, joining: Initia
   // O próximo é o primeiro da ordem antiga, depois do da vez, que continua no mapa: na ordem nova, a posição dele é
   // quantos dos que ficaram estavam até a vez (inclusive). Vale também quando o da vez saiu do mapa.
   const next = state.order.slice(0, state.turn + 1).filter(stays).length;
-  if (next < order.length) return { round: state.round, turn: next, order };
-  return { round: state.round + 1, turn: 0, order: insert(order, joining) };
+  if (next < order.length) return { ...state, turn: next, order };
+  return { ...state, round: state.round + 1, turn: 0, order: insert(order, joining) };
 }
 
 /** Encerrar este turno vira a rodada? (Quem chegou no meio só rola iniciativa quando vira.) */
@@ -87,7 +94,7 @@ export function setTotal(state: CombatState, key: string, total: number): Combat
   if (!Number.isInteger(total) || total < 0 || total > 99 || !state.order.some((i) => entryKey(i) === key)) return null;
   const current = state.order[state.turn];
   const order = state.order.map((i) => (entryKey(i) === key ? { ...i, total } : i)).sort((a, b) => b.total - a.total); // sort estável
-  return { round: state.round, turn: current ? order.findIndex((i) => entryKey(i) === entryKey(current)) : 0, order };
+  return { ...state, turn: current ? order.findIndex((i) => entryKey(i) === entryKey(current)) : 0, order };
 }
 
 /**
@@ -98,5 +105,6 @@ export function combatFor(state: CombatState, visible: (i: Initiative) => boolea
   const order = state.order.filter(visible);
   const current = state.order[state.turn];
   const passed = state.order.slice(0, state.turn).filter(visible).length;
-  return current && !visible(current) ? { round: state.round, turn: passed, order, hiddenTurn: true } : { round: state.round, turn: passed, order };
+  const view: CombatState = { round: state.round, turn: passed, order, ...(state.surprise && { surprise: state.surprise }) };
+  return current && !visible(current) ? { ...view, hiddenTurn: true } : view;
 }

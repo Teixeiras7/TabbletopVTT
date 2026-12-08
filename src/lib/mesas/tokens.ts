@@ -81,7 +81,11 @@ export async function sceneView(sceneId: string, userId: string): Promise<SceneV
     background: row.url ? { url: row.url, width: row.width, height: row.height } : null,
     tokens: row.tokens,
     // O jogador recebe a ordem sem as criaturas ocultas (nem id, nem nome, nem total; na vez delas, ninguém é o da vez).
-    combat: row.combat && !row.master ? combatFor(row.combat, (i) => i.tipo === "personagem" || row.revealed.includes(i.id)) : row.combat,
+    // Emboscada das criaturas: o jogador não vê o combate até o Mestre apertar "Detectados".
+    combat:
+      !row.combat || row.master ? row.combat
+      : row.combat.surprise?.side === "criaturas" ? null
+      : combatFor(row.combat, (i) => i.tipo === "personagem" || row.revealed.includes(i.id)),
   };
 }
 

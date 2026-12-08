@@ -3,8 +3,8 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { placeCreatureToken, placeToken, removeCreatureToken, removeToken, sceneView } from "@/lib/mesas/tokens";
-import { endCombat, endTurn, setInitiativeTotal, startCombat } from "@/lib/mesas/combat";
-import type { SeenTurn } from "@/lib/engine/combat";
+import { detected, endCombat, endTurn, setInitiativeTotal, startCombat } from "@/lib/mesas/combat";
+import type { AmbushSide, SeenTurn } from "@/lib/engine/combat";
 import { requireUser } from "@/lib/auth/session";
 import { IMAGE_KINDS, imageSize } from "@/lib/mesas/images";
 import { readImage, storagePath, uploadImage } from "@/lib/mesas/storage";
@@ -147,16 +147,21 @@ const seenTurnSchema = z.object({
   entry: z.object({ tipo: z.enum(["personagem", "criatura"]), id: z.uuid() }),
 });
 
-export async function combatAction(sceneId: string, action: "start" | "end-turn" | "end", seen?: SeenTurn) {
+/** Iniciar (com `ambush`: emboscada, p. 197), encerrar turno, encerrar combate ou "Detectados" (fim da surpresa). */
+export async function combatAction(sceneId: string, action: "start" | "end-turn" | "end" | "detected", seen?: SeenTurn, ambush?: AmbushSide) {
   const user = await requireUser();
   const parsed = z.uuid().safeParse(sceneId);
   const invalid = { ok: false as const, error: "Pedido inválido." };
   if (!parsed.success) return invalid;
-  if (action === "start") return startCombat(parsed.data, user.id);
+  if (action === "start") {
+    const side = z.enum(["personagens", "criaturas"]).optional().safeParse(ambush);
+    return side.success ? startCombat(parsed.data, user.id, side.data) : invalid;
+  }
   const turn = seenTurnSchema.safeParse(seen);
   if (!turn.success) return invalid;
   if (action === "end-turn") return endTurn(parsed.data, user.id, turn.data);
   if (action === "end") return endCombat(parsed.data, user.id, turn.data);
+  if (action === "detected") return detected(parsed.data, user.id, turn.data);
   return invalid;
 }
 

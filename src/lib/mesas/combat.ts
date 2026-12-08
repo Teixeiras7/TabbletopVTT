@@ -6,7 +6,7 @@ import { characters, combats, creatureInstances, gameTables, scenes, tokens } fr
 import { getCatalogIndex, getCreatures } from "@/lib/catalog/db";
 import { evaluateCharacter, type CatalogIndex } from "@/lib/engine/character";
 import { creatureLabel } from "@/lib/engine/creature";
-import { endsRound, entryKey, isSeenTurn, nextTurn, rollInitiative, setTotal, type CombatState, type Initiative, type SeenTurn } from "@/lib/engine/combat";
+import { endsRound, entryKey, isSeenTurn, nextTurn, rollInitiative, setTotal, type AmbushSide, type CombatState, type Initiative, type SeenTurn } from "@/lib/engine/combat";
 import { sendChatRolls } from "./chat";
 import { isTableMember, startTurnState, turnStartState } from "./characters";
 import { choicesSchema, detailsSchema } from "./character-schemas";
@@ -131,14 +131,22 @@ async function saveTurn(sceneId: string, seen: CombatState | null, next: CombatS
 
 const CHANGED = { ok: false as const, error: CHANGED_MEANWHILE };
 
-export async function startCombat(sceneId: string, userId: string): Promise<Result> {
+/**
+ * Inicia o combate. `ambush`: emboscada (p. 197): só o lado emboscador rola e age, em rodadas surpresa, até o Mestre
+ * apertar "Detectados" (`detected`).
+ */
+export async function startCombat(sceneId: string, userId: string, ambush?: AmbushSide): Promise<Result> {
   const scene = await sceneInfo(sceneId);
   if (!scene || scene.ownerId !== userId) return { ok: false, error: "Só o Mestre inicia o combate." };
   if (scene.combat) return { ok: false, error: "O combate já começou." };
   const map = await onMap(sceneId);
-  if (map.keys.size === 0) return { ok: false, error: "Coloque personagens ou criaturas no mapa antes de iniciar." };
-  const order = rollInitiative(await entrants(map.people, map.creatures));
-  const state: CombatState = { round: 1, turn: 0, order };
+  const people = ambush === "criaturas" ? [] : map.people;
+  const creatures = ambush === "personagens" ? [] : map.creatures;
+  if (people.length + creatures.length === 0) {
+    return { ok: false, error: ambush ? "Coloque no mapa quem vai emboscar antes de iniciar." : "Coloque personagens ou criaturas no mapa antes de iniciar." };
+  }
+  const order = rollInitiative(await entrants(people, creatures));
+  const state: CombatState = { round: 1, turn: 0, order, ...(ambush && { surprise: { side: ambush } }) };
   if (!(await saveTurn(sceneId, null, state))) return { ok: false, error: "O combate já começou." }; // só um início vale
   await sendChatRolls(scene.tableId, userId, initiativeCards(order));
   return { ok: true };
@@ -160,9 +168,11 @@ export async function endTurn(sceneId: string, userId: string, seen: SeenTurn): 
   const allowed = scene.ownerId === userId || (!!owner && owner === userId && (await isTableMember(scene.tableId, userId)));
   if (!allowed) return { ok: false, error: "Só o dono do personagem da vez ou o Mestre encerra o turno." };
 
+  // Na rodada surpresa só o lado emboscador entra (o outro lado entra quando o Mestre aperta "Detectados").
+  const side = scene.combat.surprise?.side;
   const inOrder = new Set(scene.combat.order.map(entryKey));
-  const newPeople = map.people.filter((f) => !inOrder.has(`personagem:${f.id}`));
-  const newCreatures = map.creatures.filter((c) => !inOrder.has(`criatura:${c.id}`));
+  const newPeople = side === "criaturas" ? [] : map.people.filter((f) => !inOrder.has(`personagem:${f.id}`));
+  const newCreatures = side === "personagens" ? [] : map.creatures.filter((c) => !inOrder.has(`criatura:${c.id}`));
   // Vira a rodada pela ordem de AGORA (quem saiu do mapa não conta): só então quem chegou no meio rola e entra.
   const joining =
     (newPeople.length || newCreatures.length) && endsRound(scene.combat, map.keys) ? rollInitiative(await entrants(newPeople, newCreatures)) : [];
@@ -194,4 +204,20 @@ export async function setInitiativeTotal(sceneId: string, userId: string, seen: 
   const next = setTotal(scene.combat, key, total);
   if (!next) return { ok: false, error: "Total inválido (de 0 a 99)." };
   return (await save(sceneId, scene.combat, next)) ? { ok: true } : CHANGED;
+}
+
+/**
+ * "Detectados" (p. 197): o inimigo percebeu a emboscada. A rodada surpresa termina, a iniciativa é rolada de novo
+ * para todos no mapa (os emboscadores também) e a batalha começa na rodada 1. Só o Mestre, só na vez que ele via.
+ */
+export async function detected(sceneId: string, userId: string, seen: SeenTurn): Promise<Result> {
+  const [scene, map] = await Promise.all([sceneInfo(sceneId), onMap(sceneId)]);
+  if (!scene || scene.ownerId !== userId) return { ok: false, error: "Só o Mestre decide quando a emboscada é detectada." };
+  if (!scene.combat?.surprise) return { ok: false, error: "Não há rodada surpresa." };
+  if (!isSeenTurn(scene.combat, seen)) return CHANGED;
+  const order = rollInitiative(await entrants(map.people, map.creatures));
+  if (order.length === 0) return (await save(sceneId, scene.combat, null)) ? { ok: true } : CHANGED;
+  if (!(await saveTurn(sceneId, scene.combat, { round: 1, turn: 0, order }))) return CHANGED;
+  await sendChatRolls(scene.tableId, userId, initiativeCards(order));
+  return { ok: true };
 }

@@ -131,3 +131,17 @@ describe("turno visto (encerrar turno ou combate só vale para a vez que o usuá
     expect(isSeenTurn(next, seenTurn(s)!)).toBe(false);
   });
 });
+
+describe("rodada surpresa (p. 197)", () => {
+  const s: CombatState = { round: 1, turn: 1, order: [i("A", 20), i("B", 10)], surprise: { side: "personagens" } };
+
+  it("sem detecção, a rodada surpresa acaba e outra começa (a surpresa continua)", () => {
+    const next = nextTurn(s, on("personagem:A", "personagem:B"), []);
+    expect(next).toMatchObject({ round: 2, turn: 0, surprise: { side: "personagens" } });
+  });
+
+  it("corrigir um total e a visão do jogador não perdem a surpresa", () => {
+    expect(setTotal(s, "personagem:B", 30)!.surprise).toEqual({ side: "personagens" });
+    expect(combatFor(s, () => true).surprise).toEqual({ side: "personagens" });
+  });
+});
