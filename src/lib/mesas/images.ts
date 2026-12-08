@@ -21,6 +21,8 @@ export const storagePath = {
   characterFolder: (tableId: string, characterId: string) => `${tableId}/${characterId}`,
   info: (tableId: string, infoId: string) => `${tableId}/${infoId}`,
   background: (tableId: string) => `${tableId}/background`,
+  /** Imagem de um tipo de criatura na mesa: nome novo e aleatório a cada envio (a criatura pode estar oculta). */
+  creature: (tableId: string, fileId: string) => `${tableId}/criaturas/${fileId}`,
 };
 
 const startsWith = (b: Uint8Array, sig: readonly number[], at = 0) => sig.every((v, i) => b[at + i] === v);

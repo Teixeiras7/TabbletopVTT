@@ -1,8 +1,12 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { mesaIdSchema } from "@/lib/mesas/schemas";
+import { IMAGE_KINDS } from "@/lib/mesas/images";
+import { readImage, storagePath, uploadImage } from "@/lib/mesas/storage";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { giveXp, listXp, type XpCharacter } from "@/lib/mesas/xp";
 import {
   addCreatures,
@@ -12,6 +16,7 @@ import {
   removeCreature,
   setCreatureDamage,
   setCreatureHidden,
+  setCreatureImage,
   type CreatureListItem,
   type CreatureSheet,
 } from "@/lib/mesas/creatures";
@@ -89,4 +94,29 @@ export async function removeCreatureAction(instanceId: string) {
   const user = await requireUser();
   const parsed = instanceIdSchema.safeParse(instanceId);
   return parsed.success ? removeCreature(parsed.data, user.id) : invalid;
+}
+
+/**
+ * Imagem do tipo de criatura na mesa, enviada pelo Mestre na ficha. O arquivo vai como o próprio usuário (a policy do
+ * Storage só deixa o Mestre da mesa escrever em <mesa>/criaturas/<uuid>), com nome novo a cada envio; depois grava a
+ * linha e apaga o arquivo anterior. Se a linha não for gravada, o arquivo novo é apagado (não fica órfão).
+ */
+export async function uploadCreatureImageAction(tableId: string, slug: string, formData: FormData): Promise<{ ok: true; imageUrl: string } | { ok: false; error: string }> {
+  const user = await requireUser();
+  const p = z.object({ tableId: mesaIdSchema, slug: creatureSlugSchema }).safeParse({ tableId, slug });
+  if (!p.success) return invalid;
+  const image = await readImage(formData.get("file"), "character");
+  if (!image.ok) return { ok: false, error: image.message };
+  const supabase = await createSupabaseServerClient();
+  const path = storagePath.creature(p.data.tableId, randomUUID());
+  const imageUrl = await uploadImage(supabase, "character", path, image);
+  if (!imageUrl) return { ok: false, error: "Não foi possível enviar a imagem." };
+  const bucket = supabase.storage.from(IMAGE_KINDS.character.bucket);
+  const saved = await setCreatureImage(p.data.tableId, user.id, p.data.slug, imageUrl, path);
+  if (!saved.ok) {
+    await bucket.remove([path]);
+    return saved;
+  }
+  if (saved.oldPath) await bucket.remove([saved.oldPath]); // falhando, sobra na pasta da mesa e sai ao apagar a mesa
+  return { ok: true, imageUrl };
 }

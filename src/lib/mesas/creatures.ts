@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { creatureInstances, gameTables } from "@/lib/db/schema";
+import { creatureImages, creatureInstances, gameTables } from "@/lib/db/schema";
 import { getCatalog, getCreatures } from "@/lib/catalog/db";
 import type { CreatureEntry, CreatureVitality } from "@/lib/catalog/schemas";
 import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
@@ -15,8 +15,16 @@ type Result = { ok: true } | { ok: false; error: string };
 const MASTER_ONLY = { ok: false as const, error: "Só o Mestre mexe nas criaturas." };
 const OUT_OF_CATALOG = { ok: false as const, error: "Esta criatura não está mais no Bestiário." };
 
-/** `vitality` do livro (null se a criatura saiu do Bestiário), para a lista mostrar quanto resta. */
-export type CreatureListItem = { id: string; creatureId: string; label: string; hidden: boolean; state: CreatureState; vitality: CreatureVitality | null };
+/** `vitality` do livro (null se a criatura saiu do Bestiário), para a lista mostrar quanto resta; `imageUrl` do tipo na mesa. */
+export type CreatureListItem = {
+  id: string;
+  creatureId: string;
+  label: string;
+  hidden: boolean;
+  state: CreatureState;
+  vitality: CreatureVitality | null;
+  imageUrl: string | null;
+};
 
 const isMasterOf = async (tableId: string, userId: string) =>
   (await db.select({ id: gameTables.id }).from(gameTables).where(and(eq(gameTables.id, tableId), eq(gameTables.ownerId, userId))).limit(1)).length > 0;
@@ -24,12 +32,25 @@ const isMasterOf = async (tableId: string, userId: string) =>
 /** A instância, se o usuário é o Mestre da mesa dela; senão null (inexistente e alheia dão o mesmo). */
 async function ownInstance(id: string, userId: string) {
   const [row] = await db
-    .select({ id: creatureInstances.id, creatureId: creatureInstances.creatureId, number: creatureInstances.number, hidden: creatureInstances.hidden, state: creatureInstances.state })
+    .select({
+      id: creatureInstances.id,
+      tableId: creatureInstances.tableId,
+      creatureId: creatureInstances.creatureId,
+      number: creatureInstances.number,
+      hidden: creatureInstances.hidden,
+      state: creatureInstances.state,
+    })
     .from(creatureInstances)
     .innerJoin(gameTables, eq(gameTables.id, creatureInstances.tableId))
     .where(and(eq(creatureInstances.id, id), eq(gameTables.ownerId, userId)))
     .limit(1);
   return row ?? null;
+}
+
+/** As imagens dos tipos de criatura desta mesa (slug → URL). */
+async function imagesOf(tableId: string) {
+  const rows = await db.select({ slug: creatureImages.creatureId, url: creatureImages.imageUrl }).from(creatureImages).where(eq(creatureImages.tableId, tableId));
+  return new Map(rows.map((r) => [r.slug, r.url]));
 }
 
 const labelOf = (catalog: Map<string, CreatureEntry>, creatureId: string, n: number) =>
@@ -66,13 +87,14 @@ function codeOf(error: unknown) {
 /** As criaturas da mesa, para o Mestre (null para qualquer outro). */
 export async function listCreatures(tableId: string, userId: string): Promise<CreatureListItem[] | null> {
   if (!(await isMasterOf(tableId, userId))) return null;
-  const [rows, catalog] = await Promise.all([
+  const [rows, catalog, images] = await Promise.all([
     db
       .select({ id: creatureInstances.id, creatureId: creatureInstances.creatureId, number: creatureInstances.number, hidden: creatureInstances.hidden, state: creatureInstances.state })
       .from(creatureInstances)
       .where(eq(creatureInstances.tableId, tableId))
       .orderBy(asc(creatureInstances.createdAt), asc(creatureInstances.number)),
     getCreatures(),
+    imagesOf(tableId),
   ]);
   return rows.map((r) => ({
     id: r.id,
@@ -81,6 +103,7 @@ export async function listCreatures(tableId: string, userId: string): Promise<Cr
     hidden: r.hidden,
     state: r.state,
     vitality: catalog.get(r.creatureId)?.vitality ?? null,
+    imageUrl: images.get(r.creatureId) ?? null,
   }));
 }
 
@@ -97,8 +120,8 @@ const spellsOf = (creature: CreatureEntry, spells: { slug: string; name: string;
  */
 export async function bestiary(tableId: string, userId: string) {
   if (!(await isMasterOf(tableId, userId))) return null;
-  const [creatures, catalog] = await Promise.all([getCreatures(), getCatalog()]);
-  return [...creatures.values()].map((creature) => ({ creature, spells: spellsOf(creature, catalog.spells) }));
+  const [creatures, catalog, images] = await Promise.all([getCreatures(), getCatalog(), imagesOf(tableId)]);
+  return [...creatures.values()].map((creature) => ({ creature, spells: spellsOf(creature, catalog.spells), imageUrl: images.get(creature.slug) ?? null }));
 }
 
 export type BestiaryEntry = NonNullable<Awaited<ReturnType<typeof bestiary>>>[number];
@@ -107,13 +130,43 @@ export type BestiaryEntry = NonNullable<Awaited<ReturnType<typeof bestiary>>>[nu
 export async function creatureSheet(id: string, userId: string) {
   const row = await ownInstance(id, userId);
   if (!row) return null;
-  const [creatures, catalog] = await Promise.all([getCreatures(), getCatalog()]);
+  const [creatures, catalog, images] = await Promise.all([getCreatures(), getCatalog(), imagesOf(row.tableId)]);
   const creature = creatures.get(row.creatureId);
   if (!creature) return null;
-  return { id: row.id, label: creatureLabel(creature.name, row.number), hidden: row.hidden, state: row.state, creature, spells: spellsOf(creature, catalog.spells) };
+  return {
+    id: row.id,
+    tableId: row.tableId,
+    label: creatureLabel(creature.name, row.number),
+    hidden: row.hidden,
+    state: row.state,
+    creature,
+    spells: spellsOf(creature, catalog.spells),
+    imageUrl: images.get(creature.slug) ?? null,
+  };
 }
 
 export type CreatureSheet = NonNullable<Awaited<ReturnType<typeof creatureSheet>>>;
+
+/**
+ * Imagem do tipo de criatura na mesa (o arquivo já foi enviado ao Storage como o Mestre). Só o Mestre, só criatura do
+ * Bestiário. Devolve o caminho do arquivo anterior (para apagar), no mesmo comando que grava o novo.
+ */
+export async function setCreatureImage(
+  tableId: string,
+  userId: string,
+  slug: string,
+  imageUrl: string,
+  path: string,
+): Promise<{ ok: true; oldPath: string | null } | { ok: false; error: string }> {
+  if (!(await isMasterOf(tableId, userId))) return MASTER_ONLY;
+  if (!(await getCreatures()).has(slug)) return { ok: false, error: "Criatura fora do Bestiário." };
+  const [row] = await db.execute<{ old: string | null }>(sql`
+    with old as (select caminho from ${creatureImages} where mesa_id = ${tableId} and criatura_id = ${slug})
+    insert into ${creatureImages} (mesa_id, criatura_id, caminho, imagem_url) values (${tableId}, ${slug}, ${path}, ${imageUrl})
+    on conflict (mesa_id, criatura_id) do update set caminho = excluded.caminho, imagem_url = excluded.imagem_url, atualizado_em = now()
+    returning (select caminho from old) as old`);
+  return { ok: true, oldPath: row?.old ?? null };
+}
 
 /** Revelar (todos da mesa passam a ver o token) ou ocultar de novo. */
 export async function setCreatureHidden(id: string, userId: string, hidden: boolean): Promise<Result> {

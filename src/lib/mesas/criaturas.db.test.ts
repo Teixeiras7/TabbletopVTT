@@ -8,7 +8,7 @@ import { TAG } from "@/test/fixtures";
 import { createTestUser, deleteTestUsers } from "@/test/users";
 import { LIMITS } from "./limits";
 import { createTable, leaveTable } from "./queries";
-import { addCreatures, bestiary, creatureSheet, listCreatures, removeCreature, setCreatureDamage, setCreatureHidden } from "./creatures";
+import { addCreatures, bestiary, creatureSheet, listCreatures, removeCreature, setCreatureDamage, setCreatureHidden, setCreatureImage } from "./creatures";
 import { placeCreatureToken, placeToken, removeCreatureToken, sceneView } from "./tokens";
 
 let master = "";
@@ -175,14 +175,14 @@ describe("permissões", () => {
   it("acesso direto: tabelas sem policy, sem GRANT e fora do Realtime", async () => {
     const grants = await db.execute(sql`
       select 1 from information_schema.role_table_grants
-      where table_schema = 'public' and table_name in ('criaturas', 'criaturas_instancias') and grantee in ('anon', 'authenticated')`);
+      where table_schema = 'public' and table_name in ('criaturas', 'criaturas_instancias', 'imagens_criaturas') and grantee in ('anon', 'authenticated')`);
     expect(grants.length).toBe(0);
-    const policies = await db.execute(sql`select 1 from pg_policies where tablename in ('criaturas', 'criaturas_instancias')`);
+    const policies = await db.execute(sql`select 1 from pg_policies where tablename in ('criaturas', 'criaturas_instancias', 'imagens_criaturas')`);
     expect(policies.length).toBe(0);
-    const rls = await db.execute<{ r: boolean }>(sql`select relrowsecurity r from pg_class where relname in ('criaturas', 'criaturas_instancias')`);
-    expect(rls.map((x) => x.r)).toEqual([true, true]);
+    const rls = await db.execute<{ r: boolean }>(sql`select relrowsecurity r from pg_class where relname in ('criaturas', 'criaturas_instancias', 'imagens_criaturas')`);
+    expect(rls.map((x) => x.r)).toEqual([true, true, true]);
     const pub = await db.execute(sql`
-      select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename in ('criaturas', 'criaturas_instancias')`);
+      select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename in ('criaturas', 'criaturas_instancias', 'imagens_criaturas')`);
     expect(pub.length).toBe(0);
   });
 });
@@ -255,5 +255,66 @@ describe("criatura no mapa", () => {
     expect(await placeCreatureToken(sceneId, id!, master, 1, 1)).toBe(true);
     expect(await fails({ sceneId, instanceId: id!, x: 2, y: 2 })).toBe(true); // a mesma criatura duas vezes na cena
     expect(await placeToken(sceneId, ch!.id, player, 2, 2)).toBe(true); // personagem continua como antes
+  });
+});
+
+describe("imagem da criatura (por tipo, salva na mesa)", () => {
+  const url = (n: string) => `https://exemplo.test/${n}.webp`;
+  const slug = "mawg-escavador-alfa";
+
+  it("só o Mestre grava; todas as instâncias usam a mesma; continua depois de apagar todas; trocar devolve o arquivo velho", async () => {
+    const mesa = await newTable();
+    await db.insert(gameTableMembers).values({ tableId: mesa, userId: player });
+    const [a, b] = await add(slug, 2, mesa);
+    expect(await setCreatureImage(mesa, player, slug, url("x"), `${mesa}/criaturas/x`)).toMatchObject({ ok: false });
+    expect(await setCreatureImage(mesa, otherMaster, slug, url("x"), `${mesa}/criaturas/x`)).toMatchObject({ ok: false });
+    expect(await setCreatureImage(mesa, master, "dragao", url("x"), `${mesa}/criaturas/x`)).toMatchObject({ ok: false });
+    expect(await setCreatureImage(mesa, master, slug, url("1"), "p1")).toEqual({ ok: true, oldPath: null });
+
+    const images = async () => (await listCreatures(mesa, master))!.map((x) => x.imageUrl);
+    expect(await images()).toEqual([url("1"), url("1")]);
+    expect((await creatureSheet(b!, master))!.imageUrl).toBe(url("1"));
+    const entries = (await bestiary(mesa, master))!;
+    expect(entries.find((e) => e.creature.slug === slug)!.imageUrl).toBe(url("1")); // prévia do Bestiário
+    expect(entries.filter((e) => e.imageUrl !== null)).toHaveLength(1);
+    expect((await bestiary(tableId, master))!.find((e) => e.creature.slug === slug)!.imageUrl).toBeNull(); // é da mesa, não do catálogo
+
+    expect(await setCreatureImage(mesa, master, slug, url("2"), "p2")).toEqual({ ok: true, oldPath: "p1" });
+    await removeCreature(a!, master);
+    await removeCreature(b!, master);
+    await add(slug, 1, mesa);
+    expect(await images()).toEqual([url("2")]);
+  });
+
+  it("mapa: oculta não manda imagem nem número ao jogador; revelada manda; versão sobe só com token revelado", async () => {
+    const kind = "dregg-instiga-dor";
+    const [id] = await add(kind);
+    expect(await placeCreatureToken(sceneId, id!, master, 6, 6)).toBe(true);
+    let v = await version();
+    expect(await setCreatureImage(tableId, master, kind, url("d1"), "d1")).toMatchObject({ ok: true });
+    expect(await version()).toBe(v); // só oculta no mapa: ninguém é avisado
+    const mine = (await sceneView(sceneId, master))!.tokens.find((t) => t.instanceId === id)!;
+    expect(mine).toMatchObject({ imageUrl: url("d1"), hidden: true });
+    expect(mine.number).toBe(Number(mine.name.split("#")[1]));
+    expect(await viewText(player)).not.toContain(url("d1"));
+
+    await setCreatureHidden(id!, master, false);
+    v = await version();
+    expect((await sceneView(sceneId, player))!.tokens.find((t) => t.instanceId === id)).toMatchObject({ imageUrl: url("d1"), number: mine.number });
+    expect(await setCreatureImage(tableId, master, kind, url("d2"), "d2")).toMatchObject({ ok: true, oldPath: "d1" });
+    expect(await version()).toBe(v + 1); // revelada no mapa: o jogador busca a imagem nova
+    expect((await sceneView(sceneId, player))!.tokens.find((t) => t.instanceId === id)!.imageUrl).toBe(url("d2"));
+    // personagem não tem número
+    const [ch] = await db.insert(characters).values({ tableId, ownerId: player, name: `${TAG} n`, choices: {}, details: {} }).returning({ id: characters.id });
+    await placeToken(sceneId, ch!.id, player, 3, 3);
+    expect((await sceneView(sceneId, player))!.tokens.find((t) => t.characterId === ch!.id)!.number).toBeNull();
+  });
+
+  it("apagar a mesa apaga as imagens dela", async () => {
+    const mesa = await newTable();
+    await setCreatureImage(mesa, master, "thrullg", url("t"), "t");
+    await db.execute(sql`delete from mesas where id = ${mesa}`);
+    const [row] = await db.execute<{ n: number }>(sql`select count(*)::int n from imagens_criaturas where mesa_id = ${mesa}`);
+    expect(row!.n).toBe(0);
   });
 });

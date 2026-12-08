@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, combats, creatureInstances, creatures, gameTableMembers, gameTables, scenes, tokens } from "@/lib/db/schema";
+import { characters, combats, creatureImages, creatureInstances, creatures, gameTableMembers, gameTables, scenes, tokens } from "@/lib/db/schema";
 import type { CombatState } from "@/lib/engine/combat";
 import { canManage, loadAccess } from "./characters";
 import { insideBoard } from "./map";
@@ -23,6 +23,8 @@ export type TokenView = {
   ownerId: string | null;
   name: string;
   imageUrl: string | null;
+  /** Número da instância ("#2") para o selo do token; null em personagem. */
+  number: number | null;
   x: number;
   y: number;
   grid: number;
@@ -52,12 +54,13 @@ export async function sceneView(sceneId: string, userId: string): Promise<SceneV
           'kind', case when ${tokens.characterId} is null then 'criatura' else 'personagem' end,
           'characterId', ${tokens.characterId}, 'instanceId', ${tokens.instanceId}, 'ownerId', ${characters.ownerId},
           'name', coalesce(${characters.name}, coalesce(${creatures.name}, ${creatureInstances.creatureId}) || ' #' || ${creatureInstances.number}),
-          'imageUrl', ${characters.imageUrl}, 'x', ${tokens.x}, 'y', ${tokens.y}, 'grid', ${scenes.gridSize},
+          'imageUrl', coalesce(${characters.imageUrl}, ${creatureImages.imageUrl}), 'number', ${creatureInstances.number}, 'x', ${tokens.x}, 'y', ${tokens.y}, 'grid', ${scenes.gridSize},
           'hidden', coalesce(${creatureInstances.hidden}, false)))
         from ${tokens}
         left join ${characters} on ${characters.id} = ${tokens.characterId}
         left join ${creatureInstances} on ${creatureInstances.id} = ${tokens.instanceId}
         left join ${creatures} on ${creatures.slug} = ${creatureInstances.creatureId}
+        left join ${creatureImages} on ${creatureImages.tableId} = ${creatureInstances.tableId} and ${creatureImages.creatureId} = ${creatureInstances.creatureId}
         where ${tokens.sceneId} = ${scenes.id} and (${tokens.instanceId} is null or not ${creatureInstances.hidden} or ${gameTables.ownerId} = ${userId})
       ), '[]'::json) as tokens
     from ${scenes}

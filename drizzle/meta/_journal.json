@@ -274,6 +274,13 @@
       "when": 1796525101252,
       "tag": "0038_tokens_de_criatura",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796688739836,
+      "tag": "0039_imagens_criaturas",
+      "breakpoints": true
     }
   ]
 }

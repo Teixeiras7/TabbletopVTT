@@ -397,6 +397,24 @@ export const creatureInstances = pgTable(
 ).enableRLS();
 
 /**
+ * Imagem de um tipo de criatura NA MESA ("Thrullg"): todas as instâncias usam a mesma, e ela fica mesmo sem nenhuma
+ * instância. Não é do catálogo (sem FK para `criaturas`: o seed recarrega o catálogo). Arquivo em
+ * `character-images/<mesa>/criaturas/<uuid novo a cada envio>`: nome imprevisível, porque o bucket é público e a
+ * criatura pode estar oculta. `caminho` serve para apagar o arquivo velho ao trocar. Só o servidor lê e grava.
+ */
+export const creatureImages = pgTable(
+  "imagens_criaturas",
+  {
+    tableId: uuid("mesa_id").notNull().references(() => gameTables.id, { onDelete: "cascade" }),
+    creatureId: text("criatura_id").notNull(),
+    path: text("caminho").notNull(),
+    imageUrl: text("imagem_url").notNull(),
+    updatedAt: timestamp("atualizado_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tableId, t.creatureId] })],
+).enableRLS();
+
+/**
  * Personagem ou criatura no mapa: a casa (`x`,`y`) onde está na cena. Um por personagem (ou instância de criatura)
  * por cena; exatamente um dos dois (CHECK). Nome e imagem vêm do personagem ou do Bestiário. Só o servidor lê
  * (sceneView, que confere quem é da mesa e esconde criatura oculta de quem não é o Mestre): sem policy, sem GRANT e

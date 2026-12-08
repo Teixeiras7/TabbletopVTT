@@ -325,6 +325,22 @@ function TokenNode({
         dash={token.hidden ? [cell * 0.12, cell * 0.08] : undefined}
         listening={false}
       />
+      {token.number !== null && (
+        // Selo com o número da instância: distingue criaturas que usam a mesma imagem ("Thrullg #1", "#2").
+        <Group x={c + r * 0.72} y={c - r * 0.72} listening={false}>
+          <Circle radius={Math.max(6, cell * 0.17)} fill="#c0504d" stroke="#171717" strokeWidth={Math.max(1, cell * 0.025)} />
+          <Text
+            x={-cell * 0.2}
+            y={-Math.max(6, cell * 0.17) * 0.62}
+            width={cell * 0.4}
+            align="center"
+            text={String(token.number)}
+            fontSize={Math.max(8, cell * 0.2)}
+            fontStyle="bold"
+            fill="#fafafa"
+          />
+        </Group>
+      )}
       <Text x={-cell / 2} y={cell} width={cell * 2} align="center" text={token.name} fontSize={Math.max(8, cell * 0.22)} fill="#e5e5e5" shadowColor="#000" shadowBlur={3} listening={false} />
     </Group>
   );

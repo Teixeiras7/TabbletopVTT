@@ -17,6 +17,7 @@ import { endTurn, startCombat } from "./combat";
 import { sendChatMessage } from "./chat";
 import { createInfo, deleteInfo, getEditableInfo, updateInfo } from "./infos";
 import { negotiate, setMoney } from "./shop";
+import { removeTableImages } from "./storage";
 
 const U = "00000000-0000-0000-0000-000000000000";
 const big = (n: number) => "€".repeat(n); // 3 bytes por caractere: o maior texto real que o zod aceita
@@ -307,5 +308,41 @@ describe("conta apagada", () => {
     const mesa = await newTable(owner, `${TAG} some`);
     await db.execute(sql`delete from auth.users where id = ${owner}`);
     expect(await db.select().from(gameTables).where(eq(gameTables.id, mesa))).toHaveLength(0);
+  });
+});
+
+describe("Storage: imagem de criatura com nome aleatório, só o Mestre da mesa", () => {
+  // O bucket é público: quem tem o nome exato lê o arquivo (é o mesmo que ter a URL). A proteção da criatura oculta é o
+  // nome aleatório que ninguém lista nem adivinha; a URL só sai no sceneView depois de revelada (criaturas.db.test.ts).
+  it("Mestre envia em <mesa>/criaturas/<uuid>; nome previsível, sufixo e jogador recusados; jogador não lista", async () => {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+    const admin = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+    const signedIn = async (name: string) => {
+      const email = `teste-auto-${randomUUID().slice(0, 8)}@exemplo.test`;
+      const password = `Ta1${randomUUID()}`; // só existe dentro do teste
+      const { data } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { display_name: `${TAG} ${name}` } });
+      const client = createClient(url, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
+      expect((await client.auth.signInWithPassword({ email, password })).error).toBeNull();
+      return { id: data.user!.id, client };
+    };
+    const owner = await signedIn("Mestre img criatura");
+    const member = await signedIn("Jogador img criatura");
+    const mesa = await newTable(owner.id, `${TAG} img criatura`);
+    await db.insert(gameTableMembers).values({ tableId: mesa, userId: member.id });
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const put = async (who: typeof owner, name: string) =>
+      (await who.client.storage.from("character-images").upload(name, png, { upsert: true, contentType: "image/png" })).error === null;
+    const file = `${randomUUID()}`;
+    expect(await put(owner, `${mesa}/criaturas/${file}`)).toBe(true);
+    expect(await put(owner, `${mesa}/criaturas/thrullg`)).toBe(false); // nome previsível
+    expect(await put(owner, `${mesa}/criaturas/${randomUUID()}x`)).toBe(false);
+    expect(await put(member, `${mesa}/criaturas/${randomUUID()}`)).toBe(false); // jogador não envia
+    const listed = await member.client.storage.from("character-images").list(`${mesa}/criaturas`);
+    expect(listed.data ?? []).toEqual([]); // jogador não lista (nem a pasta da mesa)
+    expect((await member.client.storage.from("character-images").list(mesa)).data ?? []).toEqual([]);
+    expect((await admin.storage.from("character-images").list(`${mesa}/criaturas`)).data?.map((x) => x.name)).toEqual([file]); // o arquivo existe
+    expect((await owner.client.storage.from("character-images").list(`${mesa}/criaturas`)).data?.map((x) => x.name)).toEqual([file]);
+    expect(await removeTableImages(owner.client, mesa)).toBe(true); // apagar a mesa leva junto (2E)
+    expect((await admin.storage.from("character-images").list(`${mesa}/criaturas`)).data).toEqual([]);
   });
 });

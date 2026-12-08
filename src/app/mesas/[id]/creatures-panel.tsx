@@ -10,6 +10,7 @@ import type { CreatureEntry, CreatureVitality } from "@/lib/catalog/schemas";
 import { ATTRIBUTE_LABELS, WEAKENED_EFFECT, spiralBranches, spiralStatus } from "@/lib/engine/character";
 import { creatureDamage, type CreatureState } from "@/lib/engine/creature";
 import { CREATURE_DRAG_TYPE, SCENE_CHANGED_EVENT } from "@/lib/mesas/map";
+import { IMAGE_HINT, prepareImage } from "@/lib/mesas/prepare-image";
 import type { BestiaryEntry, CreatureListItem, CreatureSheet } from "@/lib/mesas/creatures";
 import { cn } from "@/lib/utils";
 import {
@@ -20,8 +21,10 @@ import {
   removeCreatureAction,
   setCreatureDamageAction,
   setCreatureHiddenAction,
+  uploadCreatureImageAction,
 } from "./mestre-actions";
 import { Chip } from "./sheet-combat";
+import { Avatar } from "./sheet-ficha";
 import { VitalitySpiral } from "./vitality-spiral";
 
 type Result = { ok: boolean; error?: string };
@@ -99,6 +102,7 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
               className="group flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 pl-1 hover:bg-accent/40"
             >
               <GripVertical className="size-4 shrink-0 cursor-grab text-muted-foreground" aria-hidden />
+              <Avatar name={c.label} imageUrl={c.imageUrl} className={cn("size-8 shrink-0 rounded-full object-cover text-sm", c.hidden && "opacity-60")} />
               <button
                 type="button"
                 onClick={() => setSheetId(c.id)}
@@ -231,8 +235,13 @@ function BestiaryDialog({ tableId, onClose, onAdded }: { tableId: string; onClos
                     >
                       <ArrowLeft className="size-4" /> Voltar
                     </button>
-                    <h3 className="text-lg font-semibold tracking-tight">{entry.creature.name}</h3>
-                    <p className="text-sm text-muted-foreground">{subtitle(entry.creature)}</p>
+                    <div className="flex items-center gap-3">
+                      {entry.imageUrl && <Avatar name={entry.creature.name} imageUrl={entry.imageUrl} className="size-14 shrink-0 rounded-full object-cover" />}
+                      <div>
+                        <h3 className="text-lg font-semibold tracking-tight">{entry.creature.name}</h3>
+                        <p className="text-sm text-muted-foreground">{subtitle(entry.creature)}</p>
+                      </div>
+                    </div>
                   </div>
                   <CreatureSheetBody
                     creature={entry.creature}
@@ -294,6 +303,8 @@ const subtitle = (c: CreatureEntry) => `PE ${c.pe} · base ${BASE[c.base]} · p.
 function CreatureSheetDialog({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const [sheet, setSheet] = useState<CreatureSheet | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
   // Gravações em fila: cada clique grava o valor inteiro, e a ordem de chegada é a dos cliques.
   const queue = useRef(Promise.resolve());
 
@@ -310,13 +321,46 @@ function CreatureSheetDialog({ id, onClose, onChanged }: { id: string; onClose: 
     });
   }
 
+  async function upload(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !sheet) return;
+    setUploading(true);
+    const prepared = await prepareImage(file, "character"); // até 512 px, WebP: serve ao token e à lista
+    const data = new FormData();
+    if (prepared.ok) data.set("file", prepared.file);
+    const r = prepared.ok
+      ? await uploadCreatureImageAction(sheet.tableId, sheet.creature.slug, data).catch(() => ({ ok: false as const, error: "Sem conexão." }))
+      : { ok: false as const, error: prepared.message };
+    setUploading(false);
+    setImageError(r.ok ? null : r.error);
+    if (r.ok) {
+      setSheet((s) => s && { ...s, imageUrl: r.imageUrl });
+      onChanged();
+      sceneChanged();
+    }
+  }
+
   const c = sheet?.creature;
   return (
     <Dialog modal={false} open onOpenChange={(o) => !o && onClose()}>
       <DialogContent floating className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-        <header className="shrink-0 border-b border-border px-6 pt-5 pb-4">
-          <DialogTitle className="text-xl font-semibold tracking-tight">{sheet?.label ?? "Criatura"}</DialogTitle>
-          <DialogDescription className="mt-1">{c ? `${subtitle(c)}${sheet?.hidden ? " · oculta" : " · revelada"}` : "Ficha do Bestiário"}</DialogDescription>
+        <header className="flex shrink-0 items-center gap-4 border-b border-border px-6 pt-5 pb-4">
+          {sheet && (
+            <label className="group relative shrink-0 cursor-pointer" title={sheet.imageUrl ? "Trocar imagem" : "Enviar imagem"}>
+              <Avatar name={sheet.label} imageUrl={sheet.imageUrl} className="size-16 rounded-full object-cover" />
+              <span className="absolute inset-0 flex items-center justify-center rounded-full bg-background/70 text-[11px] font-medium opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                {uploading ? "Enviando…" : sheet.imageUrl ? "Trocar" : "Imagem"}
+              </span>
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={uploading} onChange={upload} aria-label="Imagem desta criatura na mesa" />
+            </label>
+          )}
+          <div className="min-w-0">
+            <DialogTitle className="text-xl font-semibold tracking-tight">{sheet?.label ?? "Criatura"}</DialogTitle>
+            <DialogDescription className="mt-1">{c ? `${subtitle(c)}${sheet?.hidden ? " · oculta" : " · revelada"}` : "Ficha do Bestiário"}</DialogDescription>
+            {sheet && <p className="mt-1 text-xs text-muted-foreground">Imagem de todas as criaturas deste tipo na mesa. {IMAGE_HINT.character}</p>}
+            {imageError && <p role="alert" className="mt-1 text-xs text-destructive">{imageError}</p>}
+          </div>
         </header>
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5">
           {sheet === undefined && <p className="text-sm text-muted-foreground">Carregando…</p>}
