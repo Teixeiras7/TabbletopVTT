@@ -8,7 +8,7 @@ import { TAG } from "@/test/fixtures";
 import { createTestUser, deleteTestUsers } from "@/test/users";
 import { LIMITS } from "./limits";
 import { createTable, leaveTable } from "./queries";
-import { addCreatures, bestiary, creatureSheet, listCreatures, removeCreature, setCreatureDamage, setCreatureHidden, setCreatureImage, removeCreatureImage, bulkCreatures } from "./creatures";
+import { addCreatures, bestiary, creatureSheet, creatureWindowSheet, listCreatures, removeCreature, setCreatureDamage, setCreatureHidden, setCreatureImage, removeCreatureImage, bulkCreatures } from "./creatures";
 import { placeCreatureToken, placeToken, removeCreatureToken, sceneView } from "./tokens";
 
 let master = "";
@@ -406,5 +406,24 @@ describe("ações em lote (aba Mestre: apagar, revelar, ocultar várias)", () =>
     const tooMany = Array.from({ length: LIMITS.creaturesPerTable + 1 }, () => ids[0]!);
     expect(await bulkCreatures(mesa, master, tooMany, "apagar")).toMatchObject({ ok: false });
     expect(await bulkCreatures(mesa, master, [ids[0]!, ids[0]!], "apagar")).toEqual({ ok: true, count: 1 }); // repetido conta uma vez
+  });
+});
+
+describe("ficha da criatura em janela separada (/mesas/<mesa>/criaturas/<id>)", () => {
+  it("só o Mestre da mesa abre; jogador, outro Mestre, ex-membro e criatura de outra mesa: não encontrada", async () => {
+    const [id] = await add("thrullg");
+    expect(await creatureWindowSheet(tableId, id!, master)).toMatchObject({ id, tableId, label: expect.stringMatching(/^Thrullg #\d+$/) });
+    expect(await creatureWindowSheet(tableId, id!, player)).toBeNull();
+    expect(await creatureWindowSheet(tableId, id!, otherMaster)).toBeNull();
+    const ex = await createTestUser(`${TAG} Ex-membro janela`);
+    await db.insert(gameTableMembers).values({ tableId, userId: ex });
+    await db.delete(gameTableMembers).where(eq(gameTableMembers.userId, ex));
+    expect(await creatureWindowSheet(tableId, id!, ex)).toBeNull();
+    // o mesmo Mestre com outra mesa: a criatura desta mesa não abre pelo endereço da outra
+    const other = await newTable();
+    expect(await creatureWindowSheet(other, id!, master)).toBeNull();
+    // criatura apagada: não encontrada
+    await removeCreature(id!, master);
+    expect(await creatureWindowSheet(tableId, id!, master)).toBeNull();
   });
 });

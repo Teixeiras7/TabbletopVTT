@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import type { CreatureEntry, CreatureVitality } from "@/lib/catalog/schemas";
 import { ATTRIBUTE_LABELS, WEAKENED_EFFECT, spiralBranches, spiralStatus } from "@/lib/engine/character";
 import { creatureDamage, healBy, type CreatureState } from "@/lib/engine/creature";
-import { CREATURE_DRAG_TYPE, OPEN_SHEET_EVENT, SCENE_CHANGED_EVENT, type OpenSheetDetail } from "@/lib/mesas/map";
+import { CREATURE_DRAG_TYPE, CREATURES_CHANNEL, OPEN_SHEET_EVENT, SCENE_CHANGED_EVENT, type OpenSheetDetail } from "@/lib/mesas/map";
 import { IMAGE_HINT, prepareImage } from "@/lib/mesas/prepare-image";
 import type { BestiaryEntry, BulkAction, CreatureListItem, CreatureSheet } from "@/lib/mesas/creatures";
 import { cn } from "@/lib/utils";
@@ -33,6 +33,28 @@ type Result = { ok: boolean; error?: string };
 /** Revelar, ocultar e apagar mudam o mapa: ele busca na hora (o aviso do Realtime também chega). */
 const sceneChanged = () => window.dispatchEvent(new Event(SCENE_CHANGED_EVENT));
 const NO_MARKS = [0, 0, 0, 0, 0, 0];
+/**
+ * Canal entre as janelas do Mestre (aba Mestre e fichas de criatura em janela separada): `notify` avisa as outras que
+ * uma criatura mudou; `onChange` roda quando outra avisa. O próprio aviso não volta para quem mandou.
+ */
+function useCreaturesChannel(onChange: () => void) {
+  const latest = useRef(onChange);
+  const channel = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    latest.current = onChange;
+  });
+  useEffect(() => {
+    const c = new BroadcastChannel(CREATURES_CHANNEL);
+    c.onmessage = () => latest.current();
+    channel.current = c;
+    return () => {
+      channel.current = null;
+      c.close();
+    };
+  }, []);
+  return useCallback(() => channel.current?.postMessage("changed"), []);
+}
+
 /** "Thrullg #2" → "Thrullg" (o tipo, para "Selecionar todas do tipo"). */
 const typeName = (label: string) => label.replace(/ #\d+$/, "");
 
@@ -76,21 +98,37 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
   useEffect(() => {
     void reload();
   }, [reload]);
+  const notify = useCreaturesChannel(() => void reload());
+
+  // Ficha numa janela separada (uma por criatura: abrir de novo só traz a janela para a frente), para ficar ao lado
+  // do mapa. Pop-up bloqueado: abre o diálogo aqui mesmo.
+  const windows = useRef(new Map<string, Window>());
+  const openSheet = useCallback(
+    (id: string) => {
+      const open = windows.current.get(id);
+      if (open && !open.closed) return open.focus();
+      const w = window.open(`/mesas/${tableId}/criaturas/${id}`, `criatura-${id}`, "popup=yes,width=760,height=900");
+      if (w) windows.current.set(id, w);
+      else setSheetId(id);
+    },
+    [tableId],
+  );
 
   // Lápis ou duplo clique num token de criatura no mapa (só o Mestre recebe o menu): abre a ficha dela.
   useEffect(() => {
     const onOpen = (e: Event) => {
       const detail = (e as CustomEvent<OpenSheetDetail>).detail;
-      if (detail.kind === "criatura") setSheetId(detail.id);
+      if (detail.kind === "criatura") openSheet(detail.id);
     };
     window.addEventListener(OPEN_SHEET_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_SHEET_EVENT, onOpen);
-  }, []);
+  }, [openSheet]);
 
   async function run(task: () => Promise<Result>) {
     const r = await task();
     setError(r.ok ? null : (r.error ?? "Não foi possível."));
     await reload();
+    notify();
     sceneChanged();
   }
 
@@ -191,8 +229,8 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
               <Avatar name={c.label} imageUrl={c.imageUrl} className={cn("size-8 shrink-0 rounded-full object-cover text-sm", c.hidden && "opacity-60")} />
               <button
                 type="button"
-                onClick={() => setSheetId(c.id)}
-                title="Abrir a ficha"
+                onClick={() => openSheet(c.id)}
+                title="Abrir a ficha (janela separada)"
                 className={cn("min-w-0 flex-1 py-1 text-left text-sm hover:text-primary", c.hidden && "text-muted-foreground")}
               >
                 <span className="block break-words">{c.label}</span>
@@ -224,7 +262,7 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
       </ul>
       {error && <p className="text-xs text-destructive">{error}</p>}
       {picking && <BestiaryDialog tableId={tableId} onClose={() => setPicking(false)} onAdded={() => void reload()} />}
-      {sheetId && <CreatureSheetDialog id={sheetId} onClose={() => setSheetId(null)} onChanged={() => void reload()} />}
+      {sheetId && <CreatureSheetDialog id={sheetId} onClose={() => setSheetId(null)} onChanged={() => (void reload(), notify())} />}
     </section>
   );
 }
@@ -386,24 +424,58 @@ const BASE = { pequena: "Pequena (30 mm)", media: "Média (40 mm)", grande: "Gra
 const subtitle = (c: CreatureEntry) => `PE ${c.pe} · base ${BASE[c.base]} · p. ${c.sourcePage}`;
 
 /** Ficha completa da criatura (catálogo) com o dano desta instância, que o Mestre marca aqui. */
+/** Ficha da criatura em diálogo (quando o navegador bloqueia a janela separada). */
 function CreatureSheetDialog({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
-  const [sheet, setSheet] = useState<CreatureSheet | null | undefined>(undefined);
+  return (
+    <Dialog modal={false} open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent floating className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <CreatureSheetContent id={id} onChanged={onChanged} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * A ficha da instância (cabeçalho com imagem, vitalidade com dano, corpo do Bestiário): no diálogo e na janela
+ * separada (`page`, com a ficha já lida pelo servidor). Avisa as outras janelas a cada mudança e busca de novo
+ * quando outra avisa; null = a criatura saiu da mesa (ou não é do Mestre).
+ */
+export function CreatureSheetContent({
+  id,
+  initial,
+  page = false,
+  onChanged,
+}: {
+  id: string;
+  initial?: CreatureSheet;
+  page?: boolean;
+  onChanged?: () => void;
+}) {
+  const [sheet, setSheet] = useState<CreatureSheet | null | undefined>(initial);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
   // Gravações em fila: cada clique grava o valor inteiro, e a ordem de chegada é a dos cliques.
   const queue = useRef(Promise.resolve());
 
+  const fetchSheet = useCallback(() => creatureSheetAction(id).then(setSheet, () => setSheet(null)), [id]);
   useEffect(() => {
-    creatureSheetAction(id).then(setSheet, () => setSheet(null));
-  }, [id]);
+    if (!initial) void fetchSheet();
+  }, [fetchSheet, initial]);
+  const notify = useCreaturesChannel(() => void fetchSheet());
+  const changed = () => {
+    notify();
+    onChanged?.();
+  };
+  const Title = page ? "h1" : DialogTitle;
+  const Description = page ? "p" : DialogDescription;
 
   function save(input: { damage?: number; marks?: number[] }) {
     setSheet((s) => s && { ...s, state: { ...s.state, ...input } });
     queue.current = queue.current.then(async () => {
       const r = await setCreatureDamageAction(id, input).catch(() => ({ ok: false as const, error: "Sem conexão." }));
       setError(r.ok ? null : (r.error ?? "Não foi possível gravar."));
-      onChanged();
+      changed();
     });
   }
 
@@ -422,7 +494,7 @@ function CreatureSheetDialog({ id, onClose, onChanged }: { id: string; onClose: 
     setImageError(r.ok ? null : r.error);
     if (r.ok) {
       setSheet((s) => s && { ...s, imageUrl: r.imageUrl });
-      onChanged();
+      changed();
       sceneChanged();
     }
   }
@@ -437,20 +509,19 @@ function CreatureSheetDialog({ id, onClose, onChanged }: { id: string; onClose: 
     setImageError(r.ok ? null : r.error);
     if (r.ok) {
       setSheet((s) => s && { ...s, imageUrl: null });
-      onChanged();
+      changed();
       sceneChanged();
     }
   }
 
   const c = sheet?.creature;
   return (
-    <Dialog modal={false} open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent floating className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+    <>
         <header className="flex shrink-0 items-center gap-4 border-b border-border px-6 pt-5 pb-4">
           {sheet && <Avatar name={sheet.label} imageUrl={sheet.imageUrl} className="size-16 shrink-0 rounded-full object-cover" />}
           <div className="min-w-0">
-            <DialogTitle className="text-xl font-semibold tracking-tight">{sheet?.label ?? "Criatura"}</DialogTitle>
-            <DialogDescription className="mt-1">{c ? `${subtitle(c)}${sheet?.hidden ? " · oculta" : " · revelada"}` : "Ficha do Bestiário"}</DialogDescription>
+            <Title className="text-xl font-semibold tracking-tight">{sheet?.label ?? "Criatura"}</Title>
+            <Description className="mt-1 text-sm text-muted-foreground">{c ? `${subtitle(c)}${sheet?.hidden ? " · oculta" : " · revelada"}` : "Ficha do Bestiário"}</Description>
             {sheet && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <label className="inline-flex h-8 cursor-pointer items-center rounded-md border border-input px-3 text-xs font-medium hover:bg-accent">
@@ -468,11 +539,11 @@ function CreatureSheetDialog({ id, onClose, onChanged }: { id: string; onClose: 
             {imageError && <p role="alert" className="mt-1 text-xs text-destructive">{imageError}</p>}
           </div>
         </header>
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5">
+        <div className={cn("space-y-6 px-6 py-5", !page && "min-h-0 flex-1 overflow-y-auto")}>
           {sheet === undefined && <p className="text-sm text-muted-foreground">Carregando…</p>}
           {sheet === null && (
             <p role="alert" className="text-sm text-destructive">
-              Não foi possível abrir a ficha.
+              Não foi possível abrir a ficha: a criatura pode ter saído da mesa.
             </p>
           )}
           {sheet && c && (
@@ -493,8 +564,7 @@ function CreatureSheetDialog({ id, onClose, onChanged }: { id: string; onClose: 
             />
           )}
         </div>
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }
 

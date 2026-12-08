@@ -145,6 +145,12 @@ export async function creatureSheet(id: string, userId: string) {
   };
 }
 
+/** Ficha da janela separada (/mesas/<mesa>/criaturas/<id>): só o Mestre, e só se a criatura é da mesa do endereço. */
+export async function creatureWindowSheet(tableId: string, id: string, userId: string) {
+  const sheet = await creatureSheet(id, userId);
+  return sheet?.tableId === tableId ? sheet : null;
+}
+
 export type CreatureSheet = NonNullable<Awaited<ReturnType<typeof creatureSheet>>>;
 
 /**

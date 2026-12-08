@@ -62,6 +62,9 @@ export const SCENE_CHANGED_EVENT = "vtt:cena-mudou";
 export const SHEETS_CHANGED_EVENT = "vtt:fichas-mudaram";
 /** O mesmo aviso para as janelas separadas da ficha (BroadcastChannel do navegador, mesmo site). */
 export const SHEETS_CHANNEL = "vtt-fichas";
+/** Aviso entre as janelas do Mestre quando uma criatura muda (dano, imagem, revelar, apagar): a lista da aba Mestre e
+ * as fichas de criatura abertas em janela separada buscam de novo (BroadcastChannel do navegador, mesmo site). */
+export const CREATURES_CHANNEL = "vtt-criaturas";
 
 /**
  * Quem mexe no token pelo mapa (arrastar, menu do botão direito): o Mestre em todos; o jogador só nos personagens dele.
