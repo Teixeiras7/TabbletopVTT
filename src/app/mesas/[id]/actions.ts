@@ -3,7 +3,7 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { placeCreatureToken, placeToken, removeCreatureToken, removeToken, sceneView } from "@/lib/mesas/tokens";
-import { endCombat, endTurn, startCombat } from "@/lib/mesas/combat";
+import { endCombat, endTurn, setInitiativeTotal, startCombat } from "@/lib/mesas/combat";
 import type { SeenTurn } from "@/lib/engine/combat";
 import { requireUser } from "@/lib/auth/session";
 import { IMAGE_KINDS, imageSize } from "@/lib/mesas/images";
@@ -158,6 +158,17 @@ export async function combatAction(sceneId: string, action: "start" | "end-turn"
   if (action === "end-turn") return endTurn(parsed.data, user.id, turn.data);
   if (action === "end") return endCombat(parsed.data, user.id, turn.data);
   return invalid;
+}
+
+/** Mestre corrige o total de iniciativa de uma entrada (a ordem é refeita; a vez continua com quem a tinha). */
+export async function setInitiativeTotalAction(sceneId: string, seen: SeenTurn, entry: { tipo: "personagem" | "criatura"; id: string }, total: number) {
+  const user = await requireUser();
+  const parsed = z
+    .object({ sceneId: z.uuid(), seen: seenTurnSchema, entry: seenTurnSchema.shape.entry, total: z.number().int().min(0).max(99) })
+    .safeParse({ sceneId, seen, entry, total });
+  if (!parsed.success) return { ok: false as const, error: "Total inválido (de 0 a 99)." };
+  const d = parsed.data;
+  return setInitiativeTotal(d.sceneId, user.id, d.seen, `${d.entry.tipo}:${d.entry.id}`, d.total);
 }
 
 /** Mestre tira um jogador da mesa. O servidor confere que quem pede é o Mestre e que não é ele mesmo. */

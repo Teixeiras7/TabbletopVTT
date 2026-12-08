@@ -1,3 +1,5 @@
+import { seenTurn, type CombatState } from "@/lib/engine/combat";
+
 // Sincronia do mapa no navegador (puro, sem rede): o Realtime de `cenas` só traz o número da versão; o mapa busca o
 // resto (sceneView) e aplica. Uma busca por vez; aviso no meio marca "buscar de novo"; resposta mais velha que a
 // já aplicada é descartada (buscas podem voltar fora de ordem).
@@ -36,8 +38,9 @@ export function onResponse(s: SyncState, version: number | null): Step & { apply
   return { state: { applied, seen: s.seen, loading: again, again: false }, fetch: again, apply };
 }
 
-type Turn = { round: number; turn: number } | null;
-
-/** As fichas abertas buscam de novo só quando o combate começa, termina, ou a rodada ou a vez mudam. */
-export const sheetsChanged = (before: Turn, after: Turn) =>
-  (before === null) !== (after === null) || (!!before && !!after && (before.round !== after.round || before.turn !== after.turn));
+/** As fichas abertas buscam de novo só quando o combate começa, termina, ou a rodada ou quem tem a vez mudam. */
+export function sheetsChanged(before: CombatState | null, after: CombatState | null) {
+  if (!before || !after) return before !== after;
+  const key = (s: CombatState) => { const t = seenTurn(s); return t ? `${s.round}|${t.entry.tipo}:${t.entry.id}` : `${s.round}|oculta|${s.turn}`; };
+  return key(before) !== key(after);
+}

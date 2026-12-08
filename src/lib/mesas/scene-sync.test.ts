@@ -75,13 +75,21 @@ describe("ação própria no mapa (colocar, mover, tirar, grid, fundo)", () => {
 });
 
 describe("aviso para as fichas", () => {
-  const c = (round: number, turn: number) => ({ round, turn, order: [] });
-  it("só quando o combate começa, termina, ou a rodada ou a vez mudam", () => {
+  const e = (id: string) => ({ tipo: "personagem" as const, id, name: id, rolls: [], bonus: 0, total: 0 });
+  const c = (round: number, turn: number, order = [e("a"), e("b")]) => ({ round, turn, order });
+  it("só quando o combate começa, termina, ou a rodada ou quem tem a vez mudam", () => {
     expect(sheetsChanged(null, c(1, 0))).toBe(true);
     expect(sheetsChanged(c(1, 0), null)).toBe(true);
     expect(sheetsChanged(c(1, 0), c(1, 1))).toBe(true);
     expect(sheetsChanged(c(1, 1), c(2, 1))).toBe(true);
     expect(sheetsChanged(c(1, 1), c(1, 1))).toBe(false);
     expect(sheetsChanged(null, null)).toBe(false);
+  });
+
+  it("a ordem refeita (Mestre corrigiu um total) com a mesma vez não avisa; vez de criatura oculta avisa uma vez", () => {
+    expect(sheetsChanged(c(1, 1), c(1, 0, [e("b"), e("a")]))).toBe(false); // continua a vez de b
+    const hidden = { ...c(1, 1), hiddenTurn: true as const };
+    expect(sheetsChanged(c(1, 0), hidden)).toBe(true);
+    expect(sheetsChanged(hidden, { ...hidden })).toBe(false);
   });
 });

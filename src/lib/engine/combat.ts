@@ -1,24 +1,31 @@
 // Rodadas e iniciativa (livro, pp. 197-198): cada um rola 2d6 + Iniciativa no início da batalha; empate rola de novo;
 // a ordem é fixa, do maior para o menor; quem entra no meio rola no início da rodada seguinte e é inserido.
+// Personagens e criaturas do Bestiário (instâncias) ficam na mesma ordem; a chave de cada entrada é tipo + id.
 import { rollDice, type RandomSource } from "./dice";
 
-export type Initiative = { characterId: string; name: string; rolls: number[]; bonus: number; total: number };
-export type CombatState = { round: number; turn: number; order: Initiative[] };
+export type EntryKind = "personagem" | "criatura";
+export type Initiative = { tipo: EntryKind; id: string; name: string; rolls: number[]; bonus: number; total: number };
+/**
+ * `hiddenTurn`: só na visão do jogador (combatFor), quando a vez é de uma criatura oculta; aí `turn` conta quantos da
+ * lista já agiram nesta rodada e nenhum deles é o da vez.
+ */
+export type CombatState = { round: number; turn: number; order: Initiative[]; hiddenTurn?: true };
 
-/** Chave de uma entrada da iniciativa. Hoje só personagens; criaturas entram na fatia 1b. */
-export type EntryKey = { tipo: "personagem" | "criatura"; id: string };
+/** Chave de uma entrada da iniciativa. */
+export type EntryKey = { tipo: EntryKind; id: string };
 /**
  * A vez como o usuário a vê na tela: a rodada e quem tem a vez. Não é o índice: se o da vez sai do mapa, a próxima
  * vez pode cair no mesmo índice da mesma rodada, e seria confundida com a anterior.
  */
 export type SeenTurn = { round: number; entry: EntryKey };
 
-const entryKey = (i: Initiative): EntryKey => ({ tipo: "personagem", id: i.characterId });
+/** "personagem:<id>" ou "criatura:<id>": para conjuntos de quem está no mapa e comparações. */
+export const entryKey = (i: EntryKey) => `${i.tipo}:${i.id}`;
 
-/** A vez atual do combate (null se a ordem está vazia). */
+/** A vez atual do combate (null se a ordem está vazia ou, para o jogador, se a vez é de uma criatura oculta). */
 export function seenTurn(state: CombatState): SeenTurn | null {
-  const current = state.order[state.turn];
-  return current ? { round: state.round, entry: entryKey(current) } : null;
+  const current = state.hiddenTurn ? undefined : state.order[state.turn];
+  return current ? { round: state.round, entry: { tipo: current.tipo, id: current.id } } : null;
 }
 
 /** O combate ainda está na vez que o usuário via? (Encerrar turno ou combate só vale para ela.) */
@@ -28,10 +35,10 @@ export function isSeenTurn(state: CombatState, seen: SeenTurn) {
 }
 
 /** Rola a iniciativa de todos; empatados rolam de novo até desempatar. Devolve em ordem (maior primeiro). */
-export function rollInitiative(entries: { characterId: string; name: string; bonus: number }[], random?: RandomSource): Initiative[] {
+export function rollInitiative(entries: { tipo: EntryKind; id: string; name: string; bonus: number }[], random?: RandomSource): Initiative[] {
   const roll = (e: (typeof entries)[number]): Initiative => {
     const r = rollDice({ sides: 6, count: 2 }, random);
-    return { ...e, rolls: r.rolls, total: r.total + e.bonus };
+    return { tipo: e.tipo, id: e.id, name: e.name, bonus: e.bonus, rolls: r.rolls, total: r.total + e.bonus };
   };
   let result = entries.map(roll);
   for (let guard = 0; guard < 50; guard++) {
@@ -54,14 +61,15 @@ function insert(order: Initiative[], joining: Initiative[]) {
 }
 
 /**
- * Passa para o próximo turno. `onMap`: quem ainda está no mapa (quem saiu deixa a ordem). Ao virar a rodada, entra
- * quem chegou no meio (`joining`, já rolado).
+ * Passa para o próximo turno. `onMap`: chaves (entryKey) de quem ainda está no mapa (quem saiu deixa a ordem). Ao virar
+ * a rodada, entra quem chegou no meio (`joining`, já rolado).
  */
 export function nextTurn(state: CombatState, onMap: Set<string>, joining: Initiative[]): CombatState {
-  const order = state.order.filter((i) => onMap.has(i.characterId));
+  const stays = (i: Initiative) => onMap.has(entryKey(i));
+  const order = state.order.filter(stays);
   // O próximo é o primeiro da ordem antiga, depois do da vez, que continua no mapa: na ordem nova, a posição dele é
   // quantos dos que ficaram estavam até a vez (inclusive). Vale também quando o da vez saiu do mapa.
-  const next = state.order.slice(0, state.turn + 1).filter((i) => onMap.has(i.characterId)).length;
+  const next = state.order.slice(0, state.turn + 1).filter(stays).length;
   if (next < order.length) return { round: state.round, turn: next, order };
   return { round: state.round + 1, turn: 0, order: insert(order, joining) };
 }
@@ -69,4 +77,26 @@ export function nextTurn(state: CombatState, onMap: Set<string>, joining: Initia
 /** Encerrar este turno vira a rodada? (Quem chegou no meio só rola iniciativa quando vira.) */
 export function endsRound(state: CombatState, onMap: Set<string>) {
   return nextTurn(state, onMap, []).round > state.round;
+}
+
+/**
+ * O Mestre corrige o total de uma entrada (0 a 99): a ordem é refeita pelo total (empate: quem já estava na frente
+ * continua) e a vez continua com quem a tinha. null se a entrada não está na ordem ou o total é inválido.
+ */
+export function setTotal(state: CombatState, key: string, total: number): CombatState | null {
+  if (!Number.isInteger(total) || total < 0 || total > 99 || !state.order.some((i) => entryKey(i) === key)) return null;
+  const current = state.order[state.turn];
+  const order = state.order.map((i) => (entryKey(i) === key ? { ...i, total } : i)).sort((a, b) => b.total - a.total); // sort estável
+  return { round: state.round, turn: current ? order.findIndex((i) => entryKey(i) === entryKey(current)) : 0, order };
+}
+
+/**
+ * O combate como um jogador o vê: só as entradas visíveis para ele (criatura oculta sai: nem id, nem nome, nem total).
+ * Na vez de uma oculta, `hiddenTurn` e `turn` = quantos visíveis já passaram (a lista não aponta ninguém).
+ */
+export function combatFor(state: CombatState, visible: (i: Initiative) => boolean): CombatState {
+  const order = state.order.filter(visible);
+  const current = state.order[state.turn];
+  const passed = state.order.slice(0, state.turn).filter(visible).length;
+  return current && !visible(current) ? { round: state.round, turn: passed, order, hiddenTurn: true } : { round: state.round, turn: passed, order };
 }

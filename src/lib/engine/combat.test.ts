@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endsRound, isSeenTurn, nextTurn, rollInitiative, seenTurn, type CombatState } from "./combat";
+import { combatFor, endsRound, entryKey, isSeenTurn, nextTurn, rollInitiative, seenTurn, setTotal, type CombatState, type Initiative } from "./combat";
 
 /** Dados viciados: devolve os valores em sequência (1d6 = floor(r * 6) + 1). */
 const dice = (...faces: number[]) => {
@@ -7,78 +7,127 @@ const dice = (...faces: number[]) => {
   return () => ((faces[i++ % faces.length] ?? 1) - 1) / 6;
 };
 
+/** Entrada de personagem (ou criatura, com tipo "criatura") com o total já rolado. */
+const i = (id: string, total = 10, tipo: Initiative["tipo"] = "personagem"): Initiative => ({ tipo, id, name: id, rolls: [], bonus: 0, total });
+const c = (id: string, total = 10) => i(id, total, "criatura");
+const keys = (s: CombatState) => s.order.map(entryKey);
+const on = (...k: string[]) => new Set(k);
+
 describe("iniciativa e rodadas (pp. 197-198)", () => {
-  it("2d6 + Iniciativa, maior primeiro; empate rola de novo", () => {
+  it("2d6 + Iniciativa, maior primeiro; empate rola de novo; personagem e criatura na mesma ordem", () => {
     const order = rollInitiative(
       [
-        { characterId: "a", name: "A", bonus: 10 },
-        { characterId: "b", name: "B", bonus: 10 },
+        { tipo: "personagem", id: "a", name: "A", bonus: 10 },
+        { tipo: "criatura", id: "b", name: "Thrullg #1", bonus: 10 },
       ],
       dice(3, 3, 3, 3, 6, 6, 1, 1), // empatam em 16; na nova rolagem A tira 12 e B tira 2
     );
-    expect(order.map((i) => [i.characterId, i.total])).toEqual([
-      ["a", 22],
-      ["b", 12],
+    expect(order.map((x) => [entryKey(x), x.total])).toEqual([
+      ["personagem:a", 22],
+      ["criatura:b", 12],
     ]);
   });
 
-  it("passa os turnos, vira a rodada, insere quem chegou e tira quem saiu do mapa", () => {
-    const i = (id: string, total: number) => ({ characterId: id, name: id, rolls: [], bonus: 0, total });
-    let s: CombatState = { round: 1, turn: 0, order: [i("a", 20), i("b", 15)] };
-    s = nextTurn(s, new Set(["a", "b", "c"]), [i("c", 18)]);
-    expect([s.round, s.turn]).toEqual([1, 1]);
-    s = nextTurn(s, new Set(["a", "b", "c"]), [i("c", 18)]);
-    expect(s.round).toBe(2);
-    expect(s.order.map((x) => x.characterId)).toEqual(["a", "c", "b"]); // c entra pela posição do total
-    s = nextTurn({ ...s, turn: 0 }, new Set(["a", "b"]), []); // c saiu do mapa
-    expect(s.order.map((x) => x.characterId)).toEqual(["a", "b"]);
-    expect(s.order[s.turn]?.characterId).toBe("b");
+  it("a chave junta tipo e id: personagem e criatura com o mesmo id são entradas diferentes", () => {
+    expect(entryKey(i("x"))).toBe("personagem:x");
+    expect(entryKey(c("x"))).toBe("criatura:x");
+    const s = nextTurn({ round: 1, turn: 0, order: [i("x", 20), c("x", 10)] }, on("criatura:x"), []);
+    expect(keys(s)).toEqual(["criatura:x"]); // o personagem x saiu; a criatura x ficou
   });
 
-  const i = (id: string, total = 10) => ({ characterId: id, name: id, rolls: [], bonus: 0, total });
-  const ids = (s: CombatState) => s.order.map((x) => x.characterId);
+  it("passa os turnos, vira a rodada, insere quem chegou (personagem ou criatura) e tira quem saiu do mapa", () => {
+    let s: CombatState = { round: 1, turn: 0, order: [i("a", 20), i("b", 15)] };
+    const all = on("personagem:a", "personagem:b", "criatura:t");
+    s = nextTurn(s, all, [c("t", 18)]);
+    expect([s.round, s.turn]).toEqual([1, 1]);
+    s = nextTurn(s, all, [c("t", 18)]);
+    expect(s.round).toBe(2);
+    expect(keys(s)).toEqual(["personagem:a", "criatura:t", "personagem:b"]); // t entra pela posição do total
+    s = nextTurn({ ...s, turn: 0 }, on("personagem:a", "personagem:b"), []); // t saiu do mapa
+    expect(keys(s)).toEqual(["personagem:a", "personagem:b"]);
+    expect(entryKey(s.order[s.turn]!)).toBe("personagem:b");
+  });
 
   it("N6: o da vez sai do mapa junto com outro — o próximo da ordem não perde a vez", () => {
-    // [A,B,C,D], vez de C; saem C e A → vez de D, na mesma rodada.
-    const s = nextTurn({ round: 1, turn: 2, order: [i("A"), i("B"), i("C"), i("D")] }, new Set(["B", "D"]), []);
-    expect(ids(s)).toEqual(["B", "D"]);
-    expect([s.round, s.order[s.turn]?.characterId]).toEqual([1, "D"]);
-    // o da vez sai e ninguém depois dele ficou: vira a rodada, começa pelo primeiro
-    const t = nextTurn({ round: 1, turn: 2, order: [i("A"), i("B"), i("C")] }, new Set(["A", "B"]), []);
-    expect([t.round, t.order[t.turn]?.characterId]).toEqual([2, "A"]);
+    const s = nextTurn({ round: 1, turn: 2, order: [i("A"), i("B"), c("C"), i("D")] }, on("personagem:B", "personagem:D"), []);
+    expect(keys(s)).toEqual(["personagem:B", "personagem:D"]);
+    expect([s.round, entryKey(s.order[s.turn]!)]).toEqual([1, "personagem:D"]);
+    const t = nextTurn({ round: 1, turn: 2, order: [i("A"), i("B"), i("C")] }, on("personagem:A", "personagem:B"), []);
+    expect([t.round, entryKey(t.order[t.turn]!)]).toEqual([2, "personagem:A"]);
   });
 
   it("N7: quem vira o último porque os de depois saíram fecha a rodada (quem chegou no meio entra)", () => {
-    // [A,B,C], vez de B; C saiu do mapa e N chegou: B é o último de verdade.
-    const s: CombatState = { round: 1, turn: 1, order: [i("A", 20), i("B", 15), i("C", 5)] };
-    const onMap = new Set(["A", "B", "N"]);
+    const s: CombatState = { round: 1, turn: 1, order: [i("A", 20), i("B", 15), c("C", 5)] };
+    const onMap = on("personagem:A", "personagem:B", "criatura:N");
     expect(endsRound(s, onMap)).toBe(true);
-    const next = nextTurn(s, onMap, [i("N", 18)]);
-    expect([next.round, ids(next)]).toEqual([2, ["A", "N", "B"]]);
-    // no meio da rodada não fecha
+    const next = nextTurn(s, onMap, [c("N", 18)]);
+    expect([next.round, keys(next)]).toEqual([2, ["personagem:A", "criatura:N", "personagem:B"]]);
     expect(endsRound({ ...s, turn: 0 }, onMap)).toBe(false);
   });
 });
 
+describe("Mestre ajusta a ordem (edita o total)", () => {
+  const s: CombatState = { round: 2, turn: 1, order: [i("A", 20), c("T", 15), i("B", 10)] };
+
+  it("a ordem é refeita pelo total novo e a vez continua com quem estava (não pelo índice)", () => {
+    const next = setTotal(s, "personagem:B", 18)!;
+    expect(keys(next)).toEqual(["personagem:A", "personagem:B", "criatura:T"]);
+    expect(entryKey(next.order[next.turn]!)).toBe("criatura:T");
+    expect(next.round).toBe(2);
+    expect(next.order.find((x) => x.id === "B")!.total).toBe(18);
+  });
+
+  it("empate com o total editado: quem já estava na frente continua na frente", () => {
+    expect(keys(setTotal(s, "personagem:B", 20)!)).toEqual(["personagem:A", "personagem:B", "criatura:T"]);
+  });
+
+  it("entrada que não está na ordem ou total fora de 0 a 99: nada muda (null)", () => {
+    expect(setTotal(s, "personagem:Z", 12)).toBeNull();
+    expect(setTotal(s, "personagem:A", -1)).toBeNull();
+    expect(setTotal(s, "personagem:A", 100)).toBeNull();
+    expect(setTotal(s, "personagem:A", 1.5)).toBeNull();
+  });
+});
+
+describe("combate como o jogador vê (criatura oculta não aparece)", () => {
+  const s: CombatState = { round: 1, turn: 1, order: [i("A", 20), c("oculta", 15), c("revelada", 12), i("B", 10)] };
+  const visible = (e: Initiative) => e.tipo === "personagem" || e.id === "revelada";
+
+  it("a oculta sai da ordem; na vez dela ninguém aparece como da vez, e quem já agiu continua marcado", () => {
+    const view = combatFor(s, visible);
+    expect(keys(view)).toEqual(["personagem:A", "criatura:revelada", "personagem:B"]);
+    expect(JSON.stringify(view)).not.toContain("oculta");
+    expect(view.hiddenTurn).toBe(true);
+    expect(view.turn).toBe(1); // 1 visível já passou (A); ninguém da lista é o da vez
+    expect(seenTurn(view)).toBeNull();
+  });
+
+  it("na vez de quem o jogador vê, a vez aponta para a entrada certa na lista filtrada", () => {
+    const view = combatFor({ ...s, turn: 2 }, visible);
+    expect(view.hiddenTurn).toBeUndefined();
+    expect(entryKey(view.order[view.turn]!)).toBe("criatura:revelada");
+    expect(seenTurn(view)).toEqual({ round: 1, entry: { tipo: "criatura", id: "revelada" } });
+  });
+});
+
 describe("turno visto (encerrar turno ou combate só vale para a vez que o usuário via)", () => {
-  const entry = (id: string) => ({ characterId: id, name: id, rolls: [1, 1], bonus: 0, total: 2 });
-  const s: CombatState = { round: 1, turn: 1, order: [entry("A"), entry("B"), entry("C")] };
+  const s: CombatState = { round: 1, turn: 1, order: [i("A", 2), c("B", 2), i("C", 2)] };
 
   it("a chave da vez é a rodada e a entrada de iniciativa (tipo e id)", () => {
-    expect(seenTurn(s)).toEqual({ round: 1, entry: { tipo: "personagem", id: "B" } });
+    expect(seenTurn(s)).toEqual({ round: 1, entry: { tipo: "criatura", id: "B" } });
     expect(seenTurn({ ...s, order: [] })).toBeNull();
   });
 
-  it("mesma vez vale; outra rodada ou outra entrada não", () => {
-    expect(isSeenTurn(s, { round: 1, entry: { tipo: "personagem", id: "B" } })).toBe(true);
-    expect(isSeenTurn(s, { round: 2, entry: { tipo: "personagem", id: "B" } })).toBe(false);
+  it("mesma vez vale; outra rodada, outra entrada ou outro tipo não", () => {
+    expect(isSeenTurn(s, { round: 1, entry: { tipo: "criatura", id: "B" } })).toBe(true);
+    expect(isSeenTurn(s, { round: 2, entry: { tipo: "criatura", id: "B" } })).toBe(false);
     expect(isSeenTurn(s, { round: 1, entry: { tipo: "personagem", id: "A" } })).toBe(false);
-    expect(isSeenTurn(s, { round: 1, entry: { tipo: "criatura", id: "B" } })).toBe(false);
+    expect(isSeenTurn(s, { round: 1, entry: { tipo: "personagem", id: "B" } })).toBe(false);
   });
 
   it("o da vez sai do mapa: a próxima vez cai no mesmo índice, mas é outra vez (a chave não é o índice)", () => {
-    const next = nextTurn(s, new Set(["A", "C"]), []);
-    expect([next.round, next.turn]).toEqual([s.round, s.turn]); // mesmo índice, mesma rodada
+    const next = nextTurn(s, on("personagem:A", "personagem:C"), []);
+    expect([next.round, next.turn]).toEqual([s.round, s.turn]);
     expect(isSeenTurn(next, seenTurn(s)!)).toBe(false);
   });
 });

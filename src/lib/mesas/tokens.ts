@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { characters, combats, creatureImages, creatureInstances, creatures, gameTableMembers, gameTables, scenes, tokens } from "@/lib/db/schema";
-import type { CombatState } from "@/lib/engine/combat";
+import { combatFor, type CombatState } from "@/lib/engine/combat";
 import { canManage, loadAccess } from "./characters";
 import { insideBoard } from "./map";
 import { sceneBoard } from "./queries";
@@ -46,7 +46,10 @@ export type SceneView = {
  * oculta sai no próprio SELECT para quem não é o Mestre: nem id, nem nome, nem casa chegam ao jogador.
  */
 export async function sceneView(sceneId: string, userId: string): Promise<SceneView | null> {
-  const [row] = await db.execute<{ version: number; grid: number; url: string | null; width: number | null; height: number | null; combat: CombatState | null; tokens: TokenView[] }>(sql`
+  const [row] = await db.execute<{
+    version: number; grid: number; url: string | null; width: number | null; height: number | null; combat: CombatState | null; tokens: TokenView[];
+    master: boolean; revealed: string[];
+  }>(sql`
     select ${scenes.version} as version, ${scenes.gridSize} as grid, ${scenes.backgroundUrl} as url,
       ${scenes.backgroundWidth} as width, ${scenes.backgroundHeight} as height, ${combats.state} as combat,
       coalesce((
@@ -62,7 +65,10 @@ export async function sceneView(sceneId: string, userId: string): Promise<SceneV
         left join ${creatures} on ${creatures.slug} = ${creatureInstances.creatureId}
         left join ${creatureImages} on ${creatureImages.tableId} = ${creatureInstances.tableId} and ${creatureImages.creatureId} = ${creatureInstances.creatureId}
         where ${tokens.sceneId} = ${scenes.id} and (${tokens.instanceId} is null or not ${creatureInstances.hidden} or ${gameTables.ownerId} = ${userId})
-      ), '[]'::json) as tokens
+      ), '[]'::json) as tokens,
+      ${gameTables.ownerId} = ${userId} as master,
+      coalesce((select json_agg(${creatureInstances.id}) from ${creatureInstances}
+        where ${creatureInstances.tableId} = ${scenes.tableId} and not ${creatureInstances.hidden}), '[]'::json) as revealed
     from ${scenes}
     join ${gameTableMembers} on ${gameTableMembers.tableId} = ${scenes.tableId} and ${gameTableMembers.userId} = ${userId}
     join ${gameTables} on ${gameTables.id} = ${scenes.tableId}
@@ -74,7 +80,8 @@ export async function sceneView(sceneId: string, userId: string): Promise<SceneV
     gridSize: row.grid,
     background: row.url ? { url: row.url, width: row.width, height: row.height } : null,
     tokens: row.tokens,
-    combat: row.combat,
+    // O jogador recebe a ordem sem as criaturas ocultas (nem id, nem nome, nem total; na vez delas, ninguém é o da vez).
+    combat: row.combat && !row.master ? combatFor(row.combat, (i) => i.tipo === "personagem" || row.revealed.includes(i.id)) : row.combat,
   };
 }
 

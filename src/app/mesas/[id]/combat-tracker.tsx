@@ -1,17 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Swords } from "lucide-react";
+import { ChevronDown, EyeOff, Swords } from "lucide-react";
 import { confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
-import { seenTurn, type CombatState } from "@/lib/engine/combat";
+import { entryKey, seenTurn, type CombatState, type Initiative } from "@/lib/engine/combat";
 import type { TokenView } from "@/lib/mesas/tokens";
 import { cn } from "@/lib/utils";
-import { combatAction } from "./actions";
+import { combatAction, setInitiativeTotalAction } from "./actions";
 
 /**
  * Lista de turnos no canto do mapa, enquanto há combate (o Mestre inicia pela aba Mestre). Cada um pode recolher a
- * lista na própria tela. O dono do personagem da vez (ou o Mestre) encerra o turno; o Mestre encerra o combate.
+ * lista na própria tela. O dono do personagem da vez (ou o Mestre) encerra o turno; o Mestre encerra o combate e o
+ * turno das criaturas, e corrige um total clicando nele. O jogador recebe a ordem sem as criaturas ocultas: na vez de
+ * uma delas, ninguém da lista aparece como o da vez.
  */
 export function CombatTracker({
   sceneId,
@@ -46,9 +48,21 @@ export function CombatTracker({
 
   if (!combat) return null;
 
-  const current = combat.order[combat.turn];
-  const owner = tokens.find((t) => t.characterId === current?.characterId)?.ownerId;
-  const canEnd = isMaster || owner === currentUserId;
+  const current = combat.hiddenTurn ? undefined : combat.order[combat.turn];
+  const owner = current?.tipo === "personagem" ? tokens.find((t) => t.characterId === current.id)?.ownerId : undefined;
+  const canEnd = !!current && (isMaster || owner === currentUserId);
+  const hiddenEntry = (i: Initiative) => i.tipo === "criatura" && !!tokens.find((t) => t.instanceId === i.id)?.hidden;
+
+  async function editTotal(i: Initiative, value: string) {
+    const total = Number(value);
+    const seen = combat && seenTurn(combat);
+    if (!seen || value.trim() === "" || total === i.total) return;
+    setBusy(true);
+    const result = await setInitiativeTotalAction(sceneId, seen, { tipo: i.tipo, id: i.id }, total);
+    onChanged();
+    setBusy(false);
+    setError(result.ok ? null : result.error);
+  }
 
   return (
     <section
@@ -84,22 +98,40 @@ export function CombatTracker({
           <ol className="max-h-72 overflow-y-auto py-1">
             {combat.order.map((i, n) => (
               <li
-                key={i.characterId}
-                aria-current={n === combat.turn ? "step" : undefined}
+                key={entryKey(i)}
+                aria-current={i === current ? "step" : undefined}
                 className={cn(
                   "flex items-center gap-2 px-3 py-1.5 text-sm",
-                  n === combat.turn
+                  i === current
                     ? "bg-primary/15 font-semibold text-foreground"
                     : n < combat.turn
                       ? "text-muted-foreground"
                       : "",
                 )}
               >
-                <span className="w-6 text-right font-serif tabular-nums" title={`2d6 (${i.rolls.join(" + ")}) + ${i.bonus}`}>
-                  {i.total}
-                </span>
+                {isMaster ? (
+                  <input
+                    key={i.total}
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={99}
+                    defaultValue={i.total}
+                    disabled={busy}
+                    aria-label={`Total de iniciativa de ${i.name}`}
+                    title={`2d6 (${i.rolls.join(" + ")}) + ${i.bonus} · editar o total refaz a ordem`}
+                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                    onBlur={(e) => void editTotal(i, e.currentTarget.value)}
+                    className="w-9 shrink-0 rounded border border-transparent bg-transparent text-right font-serif tabular-nums hover:border-border focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                  />
+                ) : (
+                  <span className="w-6 text-right font-serif tabular-nums" title={`2d6 (${i.rolls.join(" + ")}) + ${i.bonus}`}>
+                    {i.total}
+                  </span>
+                )}
                 <span className="min-w-0 flex-1 truncate">{i.name}</span>
-                {n === combat.turn && <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />}
+                {isMaster && hiddenEntry(i) && <EyeOff className="size-3.5 shrink-0 text-muted-foreground" aria-label="Oculta para os jogadores" />}
+                {i === current && <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />}
               </li>
             ))}
           </ol>

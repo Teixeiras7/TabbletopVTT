@@ -172,7 +172,7 @@ describe("combate: início, turno e fim", () => {
   });
 
   it("conjurar em combate só na vez do personagem; Nova rodada recusada", async () => {
-    const order = (await combat())!.order.map((i) => i.characterId);
+    const order = (await combat())!.order.map((i) => i.id);
     const waiting = order[1]!;
     expect(errorOf(await castSpell(waiting, player, "acender-fogo", await sheetSeen(waiting)))).toMatch(/vez do personagem/);
     expect(errorOf(await magicNewRound(order[0]!, player, await sheetSeen(order[0]!)))).toMatch(/início do turno/);
@@ -182,7 +182,7 @@ describe("combate: início, turno e fim", () => {
   const spend = (id: string) => db.update(characters).set({ state: { actionsUsed: ["quick"] } }).where(eq(characters.id, id));
 
   it("endTurn: dois cliques juntos avançam um turno só, e as ações de quem começa zeram junto", async () => {
-    const nextUp = (await combat())!.order[1]!.characterId;
+    const nextUp = (await combat())!.order[1]!.id;
     await spend(nextUp);
     const viewed = await seen();
     // Os dois mandam a mesma vez: em qualquer ordem só um vale (cruzando no banco, a guarda recusa; um depois do
@@ -211,7 +211,7 @@ describe("combate: início, turno e fim", () => {
       await endTurn(sceneId, master, seenTurn(state)!);
       state = (await combat())!;
     }
-    const nextUp = state.order[0]!.characterId; // quem começaria a próxima rodada
+    const nextUp = state.order[0]!.id; // quem começaria a próxima rodada
     await spend(nextUp);
     const viewed = await seen();
     const r = await Promise.all([endCombat(sceneId, master, viewed), endTurn(sceneId, master, viewed)]);

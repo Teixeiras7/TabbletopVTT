@@ -288,6 +288,13 @@
       "when": 1796690337837,
       "tag": "0040_revelar_em_lote",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796691305757,
+      "tag": "0041_combate_por_entrada",
+      "breakpoints": true
     }
   ]
 }
