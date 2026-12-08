@@ -10,7 +10,7 @@ import { CharacterSheetView } from "./character-sheet";
 import { CharacterWizard } from "./character-wizard";
 import { DossierDialog } from "./dossier-dialog";
 import { Avatar } from "./sheet-ficha";
-import { CHARACTER_DRAG_TYPE } from "@/lib/mesas/map";
+import { CHARACTER_DRAG_TYPE, OPEN_SHEET_EVENT, type OpenSheetDetail } from "@/lib/mesas/map";
 import type { CharactersApi } from "./use-characters";
 
 /**
@@ -60,6 +60,17 @@ export function FichasPanel({ api, tableId, currentUserId, isMaster }: { api: Ch
     setTab("ficha");
     setSheetId(id);
   }
+
+  // Lápis ou duplo clique num token de personagem no mapa: abre a ficha (janela solta, mesmo com esta aba fechada).
+  // O mapa só oferece isso a quem pode (dono ou Mestre); o servidor confere de novo ao buscar a ficha.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<OpenSheetDetail>).detail;
+      if (detail.kind === "personagem") openSheet(detail.id);
+    };
+    window.addEventListener(OPEN_SHEET_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SHEET_EVENT, onOpen);
+  });
 
   function popOut() {
     if (sheetId && api.openWindow(sheetId)) setSheetId(null);

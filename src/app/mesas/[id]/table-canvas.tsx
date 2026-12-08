@@ -3,9 +3,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Circle, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text } from "react-konva";
 import type Konva from "konva";
+import { Pencil, Trash2 } from "lucide-react";
 import { confirm } from "@/components/confirm";
 import { createAuthedRealtimeClient } from "@/lib/supabase/client";
-import { CHARACTER_DRAG_TYPE, CREATURE_DRAG_TYPE, SCENE_CHANGED_EVENT, SHEETS_CHANGED_EVENT, SHEETS_CHANNEL, boardArea, relocate } from "@/lib/mesas/map";
+import {
+  CHARACTER_DRAG_TYPE,
+  CREATURE_DRAG_TYPE,
+  OPEN_SHEET_EVENT,
+  SCENE_CHANGED_EVENT,
+  SHEETS_CHANGED_EVENT,
+  SHEETS_CHANNEL,
+  boardArea,
+  canControlToken,
+  menuAnchor,
+  relocate,
+  type OpenSheetDetail,
+} from "@/lib/mesas/map";
 import type { CombatState } from "@/lib/engine/combat";
 import type { TokenView } from "@/lib/mesas/tokens";
 import { initialSync, onNotice, onOwnWrite, onRefresh, onResponse, sheetsChanged } from "@/lib/mesas/scene-sync";
@@ -70,6 +83,9 @@ export function TableCanvas({
   const [size, setSize] = useState({ width: 800, height: 600 });
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
+  // Menu do token (botão direito ou toque longo): o id do token, ou null fechado.
+  const [menu, setMenu] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   // Tabuleiro: a mesma conta do servidor (lib/mesas/map.ts), com o tamanho da imagem carregada.
   const area = boardArea(backgroundImage && { width: backgroundImage.width, height: backgroundImage.height }, gridSize);
   const cols = Math.round(area.width / gridSize);
@@ -157,8 +173,22 @@ export function TableCanvas({
     };
   }, [sceneId, step, ownWrite]);
 
+  // Menu aberto: fecha com Esc ou ao tocar/clicar fora dele (arrastar o mapa ou um token e o zoom também fecham).
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenu(null);
+    const onDown = (e: PointerEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(null);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [menu]);
+
   const handleWheel = useCallback((e: Konva.KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
+    setMenu(null);
     const pointer = e.target.getStage()?.getPointerPosition();
     if (!pointer) return;
     setScale((prevScale) => {
@@ -197,6 +227,16 @@ export function TableCanvas({
     ownWrite();
   }
 
+  /** Abre a ficha do token: a barra lateral (Fichas) ou a ficha da criatura (aba Mestre) ouvem o aviso. */
+  function openSheet(t: TokenView) {
+    const ref = refOf(t);
+    if (ref) window.dispatchEvent(new CustomEvent<OpenSheetDetail>(OPEN_SHEET_EVENT, { detail: ref }));
+  }
+
+  const canControl = (t: TokenView) => canControlToken(t, currentUserId, isMaster);
+  const menuToken = shownTokens.find((t) => t.id === menu && canControl(t));
+  const anchor = menuToken && menuAnchor(menuToken, gridSize, scale, pos);
+
   // Personagem arrastado da lista de Fichas (ou criatura da aba Mestre) e solto no mapa: entra na casa onde foi solto.
   function handleDrop(event: React.DragEvent) {
     const characterId = event.dataTransfer.getData(CHARACTER_DRAG_TYPE);
@@ -229,6 +269,7 @@ export function TableCanvas({
         x={pos.x}
         y={pos.y}
         draggable
+        onDragStart={() => setMenu(null)} // o mapa ou um token começou a ser arrastado
         onDragEnd={(e) => {
           if (e.target === e.target.getStage()) setPos({ x: e.target.x(), y: e.target.y() });
         }}
@@ -249,18 +290,56 @@ export function TableCanvas({
               key={t.id}
               token={t}
               cell={gridSize}
-              canMove={isMaster || (t.kind === "personagem" && t.ownerId === currentUserId)}
+              canMove={canControl(t)}
               onMove={(node) => {
                 const cell = cellAt({ x: node.x() + gridSize / 2, y: node.y() + gridSize / 2 });
                 node.position({ x: (cell?.x ?? t.x) * gridSize, y: (cell?.y ?? t.y) * gridSize }); // encaixa na casa
                 const ref = refOf(t);
                 if (cell && ref) void place(ref, cell);
               }}
-              onRemove={() => void remove(t)}
+              onMenu={() => setMenu(t.id)}
+              onOpen={() => openSheet(t)}
             />
           ))}
         </Layer>
       </Stage>
+      {menuToken && anchor && (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={`Ações de ${menuToken.name}`}
+          className="absolute z-20 flex -translate-y-1/2 gap-1.5"
+          style={{ left: anchor.x + 6, top: anchor.y }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            autoFocus
+            title="Tirar do mapa"
+            aria-label={`Tirar ${menuToken.name} do mapa`}
+            onClick={() => {
+              setMenu(null);
+              void remove(menuToken);
+            }}
+            className="flex size-9 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-md transition-colors hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-11"
+          >
+            <Trash2 className="size-4" />
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            title="Abrir a ficha"
+            aria-label={`Abrir a ficha de ${menuToken.name}`}
+            onClick={() => {
+              setMenu(null);
+              openSheet(menuToken);
+            }}
+            className="flex size-9 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-md transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-11"
+          >
+            <Pencil className="size-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -272,21 +351,31 @@ const refOf = (t: TokenView): TokenRef | null =>
 
 /**
  * Token no mapa: a imagem num círculo do tamanho da casa (sem imagem: a inicial) e o nome embaixo. Criatura: borda
- * vermelha; oculta (só o Mestre a recebe) fica translúcida e tracejada.
+ * vermelha; oculta (só o Mestre a recebe) fica translúcida e tracejada. Quem controla o token: botão direito ou toque
+ * longo (~0,5 s parado) abre o menu; duplo clique ou toque duplo abre a ficha. O menu do navegador nunca abre em cima
+ * do token. Arrastar só começa depois de 8 px, para o tremor do dedo no toque longo não virar arrasto.
  */
 function TokenNode({
   token,
   cell,
   canMove,
   onMove,
-  onRemove,
+  onMenu,
+  onOpen,
 }: {
   token: TokenView;
   cell: number;
   canMove: boolean;
   onMove: (node: Konva.Group) => void;
-  onRemove: () => void;
+  onMenu: () => void;
+  onOpen: () => void;
 }) {
+  const press = useRef<number | null>(null);
+  const cancelPress = () => {
+    if (press.current !== null) window.clearTimeout(press.current);
+    press.current = null;
+  };
+  useEffect(() => cancelPress, []);
   const image = useImage(token.imageUrl);
   // Recorte central quadrado da imagem (como object-fit: cover), para não esticar.
   const side = image ? Math.min(image.width, image.height) : 0;
@@ -298,12 +387,28 @@ function TokenNode({
       x={token.x * cell}
       y={token.y * cell}
       draggable={canMove}
+      dragDistance={8}
+      onDragStart={cancelPress}
       onDragEnd={(e) => {
         e.cancelBubble = true; // não move o mapa junto
         onMove(e.target as unknown as Konva.Group);
       }}
-      onDblClick={canMove ? onRemove : undefined}
-      onDblTap={canMove ? onRemove : undefined}
+      onContextMenu={(e) => {
+        e.evt.preventDefault();
+        e.cancelBubble = true;
+        if (canMove) onMenu();
+      }}
+      onTouchStart={() => {
+        if (!canMove) return;
+        cancelPress();
+        press.current = window.setTimeout(() => {
+          press.current = null;
+          onMenu();
+        }, 500);
+      }}
+      onTouchEnd={cancelPress}
+      onDblClick={canMove ? onOpen : undefined}
+      onDblTap={canMove ? onOpen : undefined}
       onMouseEnter={(e) => canMove && (e.target.getStage()!.container().style.cursor = "grab")}
       onMouseLeave={(e) => (e.target.getStage()!.container().style.cursor = "")}
       opacity={token.hidden ? 0.5 : 1}

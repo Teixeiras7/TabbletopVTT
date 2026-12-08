@@ -62,3 +62,19 @@ export const SCENE_CHANGED_EVENT = "vtt:cena-mudou";
 export const SHEETS_CHANGED_EVENT = "vtt:fichas-mudaram";
 /** O mesmo aviso para as janelas separadas da ficha (BroadcastChannel do navegador, mesmo site). */
 export const SHEETS_CHANNEL = "vtt-fichas";
+
+/**
+ * Quem mexe no token pelo mapa (arrastar, menu do botão direito): o Mestre em todos; o jogador só nos personagens dele.
+ * Criatura é só do Mestre. É só a tela: o servidor confere de novo em cada ação.
+ */
+export const canControlToken = (t: { kind: "personagem" | "criatura"; ownerId: string | null }, userId: string, isMaster: boolean) =>
+  isMaster || (t.kind === "personagem" && t.ownerId === userId);
+
+/** Ponto da tela (dentro do mapa) onde o menu do token abre: a borda direita da casa, na altura do meio. */
+export function menuAnchor(cell: { x: number; y: number }, gridSize: number, scale: number, pos: { x: number; y: number }) {
+  return { x: pos.x + (cell.x + 1) * gridSize * scale, y: pos.y + (cell.y + 0.5) * gridSize * scale };
+}
+
+/** Evento da página: abrir a ficha do token (lápis ou duplo clique no mapa). `detail`: { kind, id }. */
+export const OPEN_SHEET_EVENT = "vtt:abrir-ficha";
+export type OpenSheetDetail = { kind: "personagem" | "criatura"; id: string };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRID_SIZES, MAP_SIZE, boardCells, insideBoard, relocate } from "./map";
+import { GRID_SIZES, MAP_SIZE, boardCells, canControlToken, insideBoard, menuAnchor, relocate } from "./map";
 
 // Tabuleiro real: sem imagem, a área padrão (MAP_SIZE²); com imagem, a proporção dela (lado maior = MAP_SIZE).
 const narrow = { width: 1000, height: 1440 }; // retrato, mais estreito que o padrão (o caso do bug)
@@ -46,5 +46,22 @@ describe("recolocar os tokens", () => {
     const wide = boardCells({ width: 1440, height: 600 }, 45); // 32 × 13
     expect(relocate({ x: 11, y: 16 }, 45, 45, wide)).toEqual({ x: 11, y: 12 });
     expect(relocate({ x: 21, y: 31 }, 45, 45, boardCells(null, 45))).toEqual({ x: 21, y: 31 }); // removeu: área maior
+  });
+});
+
+describe("menu do token (botão direito / toque longo)", () => {
+  const mine = { kind: "personagem" as const, ownerId: "eu" };
+  const theirs = { kind: "personagem" as const, ownerId: "outro" };
+  const creature = { kind: "criatura" as const, ownerId: null };
+
+  it("o Mestre controla todos; o jogador só os próprios personagens, nunca criatura", () => {
+    expect([mine, theirs, creature].map((t) => canControlToken(t, "mestre", true))).toEqual([true, true, true]);
+    expect([mine, theirs, creature].map((t) => canControlToken(t, "eu", false))).toEqual([true, false, false]);
+  });
+
+  it("o menu fica à direita do token, na altura do meio, com o zoom e o deslocamento do mapa", () => {
+    expect(menuAnchor({ x: 2, y: 3 }, 40, 1, { x: 0, y: 0 })).toEqual({ x: 120, y: 140 });
+    expect(menuAnchor({ x: 2, y: 3 }, 40, 2, { x: 10, y: -20 })).toEqual({ x: 250, y: 260 });
+    expect(menuAnchor({ x: 0, y: 0 }, 40, 0.5, { x: 0, y: 0 })).toEqual({ x: 20, y: 10 });
   });
 });

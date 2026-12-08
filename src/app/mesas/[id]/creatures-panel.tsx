@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import type { CreatureEntry, CreatureVitality } from "@/lib/catalog/schemas";
 import { ATTRIBUTE_LABELS, WEAKENED_EFFECT, spiralBranches, spiralStatus } from "@/lib/engine/character";
 import { creatureDamage, type CreatureState } from "@/lib/engine/creature";
-import { CREATURE_DRAG_TYPE, SCENE_CHANGED_EVENT } from "@/lib/mesas/map";
+import { CREATURE_DRAG_TYPE, OPEN_SHEET_EVENT, SCENE_CHANGED_EVENT, type OpenSheetDetail } from "@/lib/mesas/map";
 import { IMAGE_HINT, prepareImage } from "@/lib/mesas/prepare-image";
 import type { BestiaryEntry, CreatureListItem, CreatureSheet } from "@/lib/mesas/creatures";
 import { cn } from "@/lib/utils";
@@ -59,6 +59,16 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // Lápis ou duplo clique num token de criatura no mapa (só o Mestre recebe o menu): abre a ficha dela.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<OpenSheetDetail>).detail;
+      if (detail.kind === "criatura") setSheetId(detail.id);
+    };
+    window.addEventListener(OPEN_SHEET_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SHEET_EVENT, onOpen);
+  }, []);
 
   async function run(task: () => Promise<Result>) {
     const r = await task();
