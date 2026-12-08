@@ -21,3 +21,16 @@ Conferido direto no PDF. Substitui a "regra da casa" do cone de 30°, que estava
 - Geometria: o trapézio parte da borda da base do atacante, na direção do alvo primário, com comprimento 6/8/10″ e largura de 0,4″ + 0,14″ por polegada. Um alvo conta se QUALQUER parte da base dele (círculo de 1 casa de diâmetro) cruzar o trapézio, e não só o centro.
 - A ponta toca a borda da base do atacante, então o comprimento é medido a partir da borda.
 - Teste puro: círculo × trapézio, incluindo base só tocando a borda e alvo atrás de parede.
+
+## Muro (modelo da p. 342) — medido, a confirmar
+- **Tamanho:** 4″ × 0,75″. O texto do livro não dá a medida; foi medido no desenho da p. 342. Na mesma página, os círculos de explosão medem exatamente 3″, 4″ e 5″ (216, 288 e 360 pt: a página está em tamanho real, 1″ = 72 pt). O muro mede 3,97″ × 0,77″ com a borda, arredondado para 4″ × 0,75″.
+- **Quem usa:** Muralha de Fogo e Muralha de Pedra (ALC "CTR MURO", p. 236): o modelo vai na área de controle do conjurador, sem tocar a base de um personagem nem uma obstrução ou obstáculo. Sais Espirituais (item alquímico, p. 285): o modelo vai em qualquer lugar em contato com a base de quem usa.
+- **No VTT:** gabarito que gira em volta do centro (`src/lib/engine/areas.ts`, `wallShape`). A barra do mapa (Medir → Muro) destaca as bases que ele toca, o que mostra onde as muralhas não podem ser colocadas.
+
+## Gabaritos no VTT (Medir, na barra do mapa)
+- Só visuais: não gravam nada e somem ao soltar, ao trocar de ferramenta ou com Esc.
+- Geometria pura e testada em `src/lib/engine/areas.ts` (a fatia 5 usa as mesmas funções para acertar alvos):
+  - **cone** (rajada) com a ponta na borda da base de quem dispara, ou no ponto do toque se começar numa casa vazia;
+  - **raio** (explosão) com o centro encaixado no meio da casa;
+  - **muro**;
+  - a base conta se qualquer parte dela (raio de 0,5″) cruza o gabarito, e encostar na borda já conta.
