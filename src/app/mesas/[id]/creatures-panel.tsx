@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Eye, EyeOff, GripVertical, Minus, Plus, Search, Skull, Trash2 } from "lucide-react";
+import { AppWindow, ArrowLeft, Eye, EyeOff, GripVertical, Minus, Plus, Search, Skull, Trash2 } from "lucide-react";
 import { confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -100,16 +100,19 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
   }, [reload]);
   const notify = useCreaturesChannel(() => void reload());
 
-  // Ficha numa janela separada (uma por criatura: abrir de novo só traz a janela para a frente), para ficar ao lado
-  // do mapa. Pop-up bloqueado: abre o diálogo aqui mesmo.
+  // Ficha numa janela separada (pelo botão do diálogo), para ficar ao lado do mapa: uma por criatura, e abrir de
+  // novo só traz a janela para a frente. false = o navegador bloqueou o pop-up.
   const windows = useRef(new Map<string, Window>());
-  const openSheet = useCallback(
+  const openWindow = useCallback(
     (id: string) => {
       const open = windows.current.get(id);
-      if (open && !open.closed) return open.focus();
+      if (open && !open.closed) {
+        open.focus();
+        return true;
+      }
       const w = window.open(`/mesas/${tableId}/criaturas/${id}`, `criatura-${id}`, "popup=yes,width=760,height=900");
       if (w) windows.current.set(id, w);
-      else setSheetId(id);
+      return !!w;
     },
     [tableId],
   );
@@ -118,11 +121,11 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
   useEffect(() => {
     const onOpen = (e: Event) => {
       const detail = (e as CustomEvent<OpenSheetDetail>).detail;
-      if (detail.kind === "criatura") openSheet(detail.id);
+      if (detail.kind === "criatura") setSheetId(detail.id);
     };
     window.addEventListener(OPEN_SHEET_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_SHEET_EVENT, onOpen);
-  }, [openSheet]);
+  }, []);
 
   async function run(task: () => Promise<Result>) {
     const r = await task();
@@ -229,8 +232,8 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
               <Avatar name={c.label} imageUrl={c.imageUrl} className={cn("size-8 shrink-0 rounded-full object-cover text-sm", c.hidden && "opacity-60")} />
               <button
                 type="button"
-                onClick={() => openSheet(c.id)}
-                title="Abrir a ficha (janela separada)"
+                onClick={() => setSheetId(c.id)}
+                title="Abrir a ficha"
                 className={cn("min-w-0 flex-1 py-1 text-left text-sm hover:text-primary", c.hidden && "text-muted-foreground")}
               >
                 <span className="block break-words">{c.label}</span>
@@ -262,7 +265,19 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
       </ul>
       {error && <p className="text-xs text-destructive">{error}</p>}
       {picking && <BestiaryDialog tableId={tableId} onClose={() => setPicking(false)} onAdded={() => void reload()} />}
-      {sheetId && <CreatureSheetDialog id={sheetId} onClose={() => setSheetId(null)} onChanged={() => (void reload(), notify())} />}
+      {sheetId && (
+        <CreatureSheetDialog
+          key={sheetId}
+          id={sheetId}
+          onClose={() => setSheetId(null)}
+          onChanged={() => (void reload(), notify())}
+          onPopOut={() => {
+            if (!openWindow(sheetId)) return false;
+            setSheetId(null);
+            return true;
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -424,11 +439,39 @@ const BASE = { pequena: "Pequena (30 mm)", media: "Média (40 mm)", grande: "Gra
 const subtitle = (c: CreatureEntry) => `PE ${c.pe} · base ${BASE[c.base]} · p. ${c.sourcePage}`;
 
 /** Ficha completa da criatura (catálogo) com o dano desta instância, que o Mestre marca aqui. */
-/** Ficha da criatura em diálogo (quando o navegador bloqueia a janela separada). */
-function CreatureSheetDialog({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+/**
+ * Ficha da criatura em diálogo, dentro da tela. O botão do canto abre a janela separada e fecha o diálogo
+ * (`onPopOut` devolve false se o navegador bloqueou o pop-up: o diálogo fica e avisa).
+ */
+function CreatureSheetDialog({
+  id,
+  onClose,
+  onChanged,
+  onPopOut,
+}: {
+  id: string;
+  onClose: () => void;
+  onChanged: () => void;
+  onPopOut: () => boolean;
+}) {
+  const [blocked, setBlocked] = useState(false);
   return (
     <Dialog modal={false} open onOpenChange={(o) => !o && onClose()}>
       <DialogContent floating className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <button
+          type="button"
+          onClick={() => setBlocked(!onPopOut())}
+          aria-label="Abrir em janela separada"
+          title="Abrir em janela separada"
+          className="absolute top-4 right-11 z-10 rounded-xs p-0.5 opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:outline-hidden"
+        >
+          <AppWindow className="size-4" />
+        </button>
+        {blocked && (
+          <p role="alert" className="shrink-0 border-b border-border px-6 py-2 text-xs text-destructive">
+            O navegador bloqueou a janela. Permita pop-ups deste site e tente de novo.
+          </p>
+        )}
         <CreatureSheetContent id={id} onChanged={onChanged} />
       </DialogContent>
     </Dialog>
@@ -517,7 +560,7 @@ export function CreatureSheetContent({
   const c = sheet?.creature;
   return (
     <>
-        <header className="flex shrink-0 items-center gap-4 border-b border-border px-6 pt-5 pb-4">
+        <header className={cn("flex shrink-0 items-center gap-4 border-b border-border px-6 pt-5 pb-4", !page && "pr-16")}>
           {sheet && <Avatar name={sheet.label} imageUrl={sheet.imageUrl} className="size-16 shrink-0 rounded-full object-cover" />}
           <div className="min-w-0">
             <Title className="text-xl font-semibold tracking-tight">{sheet?.label ?? "Criatura"}</Title>
