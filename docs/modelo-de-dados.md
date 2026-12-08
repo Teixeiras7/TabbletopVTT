@@ -51,8 +51,11 @@ Personagens, criaturas e gigantes-a-vapor têm em comum o que o jogo pede o temp
 | `personagens` | `escolhas` (ids do catálogo), `detalhes` (nome, idade…), `estado` (dano, ações gastas), `notas` (lista título + texto), `imagem_url`. Nada calculado é gravado |
 | `infos` | aba Infos: `tipo` (imagem/nota), `nome`, `descricao`, `imagem_url`, `criado_por` (null se a conta foi apagada: vale como do Mestre), `oculta` |
 | `cenas` | mapa da mesa: `tamanho_grid`, `fundo_url`, `fundo_largura`/`fundo_altura` (pixels lidos do arquivo no servidor; definem as casas válidas dos tokens), `versao` (sobe por trigger a cada mudança no mapa; é o aviso do Realtime) |
-| `tokens` | personagem no mapa: `cena_id`, `personagem_id` (um por cena), `x`/`y` (casa). Só o servidor lê (0036): sem policy, sem GRANT, fora do Realtime |
-| `combates` | combate em andamento da cena: `cena_id` (chave), `estado` (rodada, vez e ordem de iniciativa; até 64 KiB). Só o servidor lê e grava (0034); sem linha = sem combate. A coluna antiga `cenas.combate` saiu na 0036 |
+| `tokens` | personagem **ou** criatura no mapa: `cena_id`, `personagem_id` ou `instancia_id` (exatamente um; um token por cena), `x`/`y` (casa). Só o servidor lê (0036): sem policy, sem GRANT, fora do Realtime |
+| `combates` | combate em andamento da cena: `cena_id` (chave), `estado` = `{ round, turn, order, surprise? }` (até 64 KiB). Cada item de `order` = `{ tipo: "personagem" \| "criatura", id, name, rolls, bonus, total }` (0041; antes `characterId`). `surprise = { side: "personagens" \| "criaturas" }` durante a rodada surpresa. Só o servidor lê e grava (0034); sem linha = sem combate. O jogador recebe a ordem filtrada pelo `sceneView` (sem criaturas ocultas; nada na emboscada das criaturas) |
+| `criaturas` | catálogo do Bestiário (17 criaturas, seed do manual): bloco completo em jsonb (atributos, perícias, armas, habilidades, vitalidade em espiral ou valor simples). Fechado para leitura direta |
+| `criaturas_instancias` | criatura na mesa ("Thrullg #1"): `mesa_id`, `criatura_id` (slug), `numero` (único por mesa e tipo), `oculta` (nasce `true`), `estado` (`damage` ou `marks`, `actionsUsed`; até 4 KiB). Teto de 50 por mesa. Só o servidor lê |
+| `imagens_criaturas` | imagem de um tipo de criatura na mesa: chave (`mesa_id`, `criatura_id`), `caminho` no Storage, `imagem_url`. Vale para todas as instâncias do tipo e fica mesmo sem nenhuma (0039). Só o servidor lê |
 | catálogo | `racas`, `arquetipos`, `carreiras`, `pericias`, `habilidades`, `magias`, `listas_de_magias`, `conexoes`, `acoes`, `progressao`, `equipamentos` (ver §4) |
 
 ## 4. Catálogo (seed do manual)

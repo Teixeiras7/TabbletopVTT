@@ -915,3 +915,32 @@ Tipos, lint e 49 testes de regra ok. **No Chrome**: Mestre iniciou o combate com
   - **Só teste:** a guarda `updateIfUnchanged` é testada direto (valor lido antigo é recusado); marcas e dinheiro em sequência: vale o último; notas e inventário em sequência: cada chamada acrescenta (aceito: a tela fecha o formulário ao salvar). Progressão, negociação e conjurar continuam com chamadas juntas, porque dão o mesmo resultado em qualquer ordem.
   - Suíte de banco: 52 testes, 3 rodadas seguidas passando.
 - **Build no Windows:** a pasta do projeto fica no OneDrive; o `next build` às vezes falha com EPERM ao apagar arquivos da `.next` (também com um `next dev` aberto). Repetir o build resolveu.
+
+## Fatia 1b do combate — Bestiário, criaturas na mesa, iniciativa por criatura e emboscada (2026-12-05 a 2026-12-07)
+
+- **Plano:** `docs/plano-combate.md` §2.2, §2.5, §2.8 e §2.9 (decisões de ações, chat e efeitos passivos das criaturas, com a fatia de cada um).
+- **Migrations** (contagens antes e depois iguais em todas; a 0041 aplicada com 0 combates em andamento):
+  - 0037: `criaturas` (catálogo) e `criaturas_instancias` (teto de 50 por mesa, nascem ocultas);
+  - 0038: `tokens` aceita personagem **ou** criatura (`instancia_id`); revelar/ocultar sobe a versão da cena;
+  - 0039: `imagens_criaturas` (imagem por tipo na mesa) e as policies do Storage;
+  - 0040: trigger de revelar por comando (revelar em lote = um aviso só);
+  - 0041: itens da ordem de iniciativa passam de `characterId` para `{ tipo, id }`.
+- **Partes:**
+  - 1: as 17 criaturas (`data/catalog/creatures.json`, p. 329-335) e instâncias por mesa, só o Mestre.
+  - 2: criatura no mapa (só o Mestre coloca); oculta não chega ao jogador (nem id, nem nome, nem casa).
+  - 3 e 3b: aba Mestre com Bestiário (prévia da ficha completa antes de adicionar), criaturas da mesa (arrastar, revelar, apagar), ficha completa com dano, aspectos enfraquecidos (p. 212) e incapacitado; espiral pelo livro em 4 criaturas, valor simples nas outras 13.
+  - Imagem por tipo de criatura (enviar, trocar, remover), usada no token, na lista e na prévia; selo com o número no token.
+  - Menu do token (botão direito ou toque longo de 0,5 s): tirar do mapa (sem confirmação) e abrir a ficha; duplo clique também abre a ficha.
+  - 3c: contador de vitalidade simples em PV ("5/7 PV"; "+" cura, "−" fere; era o contrário); seleção em lote na lista de criaturas (todas, todas de um tipo; apagar com uma confirmação, revelar, ocultar), até 50 ids num comando SQL só.
+  - 4: iniciativa por criatura (bônus = INIC do bloco), na mesma ordem dos personagens; o jogador não vê as ocultas na ordem; só o Mestre encerra turno de criatura e corrige um total; ações da instância zeram no início da vez dela.
+  - 5: emboscada (p. 197): só o lado emboscador rola e age; sem detecção, outra rodada surpresa; "Detectados" rola todos e começa a batalha; emboscada das criaturas fica invisível ao jogador até lá.
+- **Divergências do livro, marcadas "a confirmar" na ficha:**
+  - P+F diferente de POD + FOR em duas armas: Filho do Porco Açougueiro, Machete de Haste 4/8 com FOR 7 (a conta daria 11); Servo Guerreiro, Espada Larga 6/13 com FOR 6 (daria 12). Fica o número impresso; nas outras 18 armas corpo-a-corpo a conta bate.
+  - Ícone "×2" ao lado da Mordida do Mawg Alfa, da Lâmina do Instiga-Dor e das Garras do Thrullg: o bestiário não explica. Gravado como quantidade 2 e mostrado "×2".
+- **Divergência do plano:** o plano dizia que a batalha começaria sozinha ao fim da primeira rodada surpresa; o livro diz que, sem detecção, começa outra rodada surpresa. Ficou o livro.
+- **Texto do livro:** as 26 habilidades e os Espólios e Conhecimento das 6 famílias entram pelo `scripts/textos-livro.py` em `manual/textos-livro.json`, fora do git; no repositório só resumos com palavras nossas. Sem o arquivo, o seed mantém o texto que já está no banco.
+- **Correção antiga:** o `npm run db:seed` estava quebrado desde o `3e9919a` (import sem `.ts` no `schema.ts`).
+- **Storage das imagens de criatura:** o bucket é público, então um nome exato pode ser lido por qualquer um; a proteção é o nome aleatório por envio, ninguém além do Mestre lista a pasta, e a URL só chega ao jogador depois que a criatura é revelada (arquitetura §7.4).
+- **Testes:** 123 de unidade e 88 de banco (3 rodadas seguidas). Novos: catálogo das criaturas, instâncias independentes, vazamentos (`sceneView`, chat, Storage), revelar/apagar em lote com um aviso só, iniciativa por criatura, visão do jogador da ordem, turno e total só do Mestre, rodada surpresa e "Detectados".
+- **Limite conhecido:** colocar criatura (e personagem) no mapa é por arrastar da lista; no celular e no tablet ainda não dá.
+- **Pendente de teste à mão:** partes 4 e 5.

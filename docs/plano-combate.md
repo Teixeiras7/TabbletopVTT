@@ -1,6 +1,6 @@
 # Plano — extensão do combate
 
-Aprovado pelo usuário em 2026-12-05. Nenhuma fatia começou. Regra geral: **o que o livro diz prevalece**; quando o livro não escreve, a decisão é do Mestre (usuário) e fica marcada como **regra da casa**; leitura duvidosa fica como **leitura literal, a confirmar**, sem travar o trabalho.
+Aprovado pelo usuário em 2026-12-05. **Situação (2026-12-07):** fatias 1a e 1b prontas (1b inclui iniciativa por criatura e emboscada); a fatia 2 não começou. Regra geral: **o que o livro diz prevalece**; quando o livro não escreve, a decisão é do Mestre (usuário) e fica marcada como **regra da casa**; leitura duvidosa fica como **leitura literal, a confirmar**, sem travar o trabalho.
 
 O Rubrum20 (`docs/rubrum20-combate.md`) é só referência de interface e de fluxo. Nenhuma regra, número ou nome do Tormenta20 entra.
 
@@ -47,9 +47,14 @@ O Rubrum20 (`docs/rubrum20-combate.md`) é só referência de interface e de flu
 - **ADE** (p. 207): círculo de diâmetro ADE centrado no centro da base do alvo; atinge quem tem parte da base sob o modelo. No grid: atinge a casa cujo centro esteja a até ADE/2 + 0,5 do centro do impacto. Dano direto `2d6+POD`, explosão `2d6+½POD`. Desvio (p. 208): 1d6 direção, 1d6″ distância, máximo metade da distância até o alvo.
 - **Rajada** (p. 207-208, modelo na p. 342): trapézio estreito, com a ponta tocando a borda da base do ponto de origem e centrado sobre um alvo possível; comprimentos 6/8/10″. Medidas usadas: **ponta de 0,4″ e largura de 0,4″ + 0,14″ por polegada de distância da ponta** (conferidas pelo usuário no PDF). Atinge quem tem parte da base sob o modelo; ataque e dano separados por personagem, cada um ampliável; ignora ocultação, cobertura, furtividade e interpostos; sem o –4 contra engajado, e erro contra engajado é erro; terreno que bloqueia LdV bloqueia a rajada; cada atingido sofre acerto direto. Na p. 342 a escala da figura não permite medir centésimos: as medidas ficam como constantes do engine, fáceis de ajustar.
 
-### 2.5 Emboscada (livro, p. 197)
-- "Iniciar combate" ganha a opção **Emboscada**; o Mestre escolhe o lado emboscador (jogadores ou criaturas).
-- Rodada surpresa: só o lado emboscador rola iniciativa e age, em ordem; seus ataques ganham **+2 de ataque pelas costas** (p. 204). A cada movimento ou ação o Mestre decide se foram detectados (botão **"Detectados"**): a surpresa termina depois da ação em curso (investida/atropelar/lançar em curso pode terminar), a **iniciativa é rolada de novo para todos** e começa a batalha; ações adiadas na surpresa se perdem.
+### 2.5 Emboscada (livro, p. 197) — feita na 1b, parte 5
+- "Iniciar combate" (aba Mestre) tem ao lado a escolha **Normal / Emboscada dos jogadores / Emboscada das criaturas**.
+- Rodada surpresa: só o lado emboscador rola iniciativa e age, em ordem; seus ataques ganham **+2 de ataque pelas costas** (p. 204). Hoje a lista de turnos mostra "Rodada surpresa · +2 nos ataques (pelas costas)"; o +2 automático entra com os ataques (fatia 4).
+- A cada movimento ou ação o Mestre decide se foram detectados (botão **"Detectados"** na lista de turnos): a **iniciativa é rolada de novo para todos** no mapa, os emboscadores também, e a batalha começa na rodada 1. A ação em curso termina à mão (investida/atropelar/lançar em curso pode terminar); ações adiadas se perdem (adiar ainda não existe).
+- **Sem detecção, outra rodada surpresa começa** (livro: "Se uma rodada surpresa terminar sem a descoberta dos personagens, uma nova surpresa rodada começa"). O plano anterior dizia que a batalha começaria sozinha no fim da primeira; o livro prevalece.
+- Quem chega ao mapa durante a surpresa só entra se for do lado emboscador; o outro lado entra no "Detectados".
+- **Emboscada das criaturas:** o jogador não recebe o combate (nem criatura revelada, nem rodada) até "Detectados"; nada vai ao chat. Emboscada dos jogadores: os cartões de iniciativa dos personagens vão ao chat como sempre.
+- Estado: `combates.estado.surprise = { side: "personagens" | "criaturas" }`; sai no "Detectados".
 - A habilidade Emboscada (ataque e dano ampliados na 1ª rodada contra inimigos ainda não ativados) entra na fatia 5.
 
 ### 2.6 Leituras literais (a confirmar no livro, sem travar)
@@ -77,6 +82,72 @@ O Rubrum20 (`docs/rubrum20-combate.md`) é só referência de interface e de flu
 ### 2.7 Regras da casa
 - DEF base 5 (derrubado/imóvel) recebe cobertura/ocultação/deitar (o melhor) e elevação por cima.
 - Espiral das 4 criaturas dividida entre os ramos (ver §6): hipótese até conferir no livro.
+
+### 2.8 Criaturas agem como personagens do Mestre (aprovado em 2026-12-06)
+A criatura usa o mesmo fluxo da ficha de personagem.
+- **Ações:** gasto em `criaturas_instancias.estado.actionsUsed`, zerado no início da vez dela, no mesmo comando SQL que passa a vez (feito na 1b, parte 4). **Fatia 4:** cartões de ação na vez da criatura (as mesmas 2 ações), rolagem de perícias, ataques com as armas da ficha (alcance, dano contra a ARM, "×2"). **A confirmar (p. 328) antes da fatia 4:** se o ataque é 2d6 + ACO/ADI + perícia ou só a perícia do bloco (que já inclui o atributo). **Fatia 5:** magias e habilidades ativas.
+- **As 26 habilidades das criaturas, por fatia:**
+
+| Fatia | Habilidades |
+|---|---|
+| 4, efeito estruturado | Gangue, Movido a Dor, Arrematador, Precisão Anatômica, Durão (o servidor rola o 1d6 ao incapacitar), Preparar Defesa (só a parte da investida), Morto-vivo (marca de "não vivo"; "nunca foge" fica como texto) |
+| 5 | Interferência Arcana, Granadeiro (ação rápida reservada), Pontos de Façanha da criatura |
+| 6 | Golpe de Retaliação, Esquivo e Escapar (reações), Bandoleira de Granada e Fogo no Buraco (sacar granada), Destemido (quando houver medo), Armadura de Couro do Alquimista (+3 ARM depende do tipo de dano) |
+| Só texto | Saqueador e Mestre do Saque (arma sorteada), Sensível à Luz e Visão Noturna (luz), Entrincheirar-se (pá e trincheira), Soar o Alarme (o Mestre adiciona o guarda à mão), Consumo Arcano, Pulso de Blecaute e Plano de Batalha: Suíno Selvagem (alcance de comando) |
+
+- **Chat da criatura (fatia 4):**
+  - criatura revelada: cartão para todos, como o de personagem, **sem o id da instância**;
+  - criatura oculta: **cartão privado**, só o Mestre vê. Migration da fatia 4: coluna `mensagens.so_mestre` e a policy de leitura passa a exigir `not so_mestre or é o Mestre` (o Realtime de `postgres_changes` respeita a RLS);
+  - **alvo atingido por criatura oculta: nenhum cartão**; só o dano na própria ficha, sem atacante (decisão do usuário).
+- **Testes de vazamento (fatia 4):** o jogador não lê o cartão privado (REST e `authenticated` no banco); o cartão público de criatura revelada não traz o id da instância; o dano de criatura oculta não deixa nada visível ao jogador além da própria ficha.
+- **Iniciativa (feito, 1b parte 4):** uma por criatura, bônus = INIC do bloco; não vai ao chat; o jogador recebe a ordem sem as ocultas (nem id, nem nome, nem total) e, na vez de uma oculta, ninguém aparece como o da vez. Só o Mestre encerra o turno de criatura e corrige um total (clicando nele; a ordem é refeita e a vez continua com quem a tinha).
+
+### 2.9 Bônus passivos e condicionais (personagens e criaturas; aprovado em 2026-12-06)
+- **Efeito estruturado:** habilidades e benefícios ganham um campo opcional `effects` no JSON do catálogo (união discriminada no zod); o texto continua. Sem migration (é catálogo). Exemplos:
+
+```json
+{ "type": "modifier", "rolls": ["attack","damage"], "attack": "melee", "value": 1,
+  "when": [{ "targetInMeleeOfAlly": {} }], "upgrade": { "allyHas": "gangue", "value": 2 } }
+{ "type": "modifier", "rolls": ["damage"], "dice": 1, "when": [{ "targetDamaged": true }] }
+{ "type": "ignorePenalty", "penalty": "engaged", "weapons": ["pistola","carabina"] }
+{ "type": "damageFloor", "dice": "1d3", "attack": "melee", "when": [{ "targetLiving": true }] }
+```
+
+- Na hora do ataque o servidor monta o contexto (posições de todos os tokens, ocultos incluídos, só no servidor; estado; vez). A função pura `passiveModifiers(ctx)` em `engine/effects.ts` devolve a lista {nome, fonte, valor}.
+- Vocabulário de condições só com o que alguma regra real usa: aliado no alcance do alvo, BAB com aliado, aliado a até X″, já sofreu dano, alvo sofreu dano, alvo vivo, alvo conjurador, alvo em cobertura, 1ª rodada com alvo não ativado, marca da arma, lista da magia. Distância pela geometria da fatia 2 (borda a borda; corpo-a-corpo 0,5″, ou 2″ com Alcance).
+- **Aliado oculto (ex.: Gangue):** o livro conta o aliado. O **cartão público mostra só o total, sem o motivo**; o cartão privado do Mestre mostra o detalhe ("Gangue +1"). Teste de vazamento: o cartão de uma criatura revelada com aliado oculto não leva nome, id nem o motivo do bônus.
+- **Lista e fatia:**
+
+| Efeito | Condição | Fatia |
+|---|---|---|
+| Gangue (personagem e criatura) | alvo no alcance corpo-a-corpo de aliado; +2 se o aliado tem Gangue | 4 |
+| Movido a Dor | a criatura tem dano marcado | 4 |
+| Arrematador | alvo já sofreu dano: +1 dado no dano | 4 |
+| Precisão Anatômica | corpo-a-corpo em alvo vivo, dano não passa a ARM: 1d3 | 4 |
+| Sanguinário | alvo vivo: +2 no dano | 4 |
+| Assassino de Magos | alvo conjura magias: +1 dado no dano | 4 |
+| Linha Defensiva | BAB com aliado: +1 ARM; +2 se o aliado tem Linha Defensiva | 4 |
+| Atirador / Tiro Próximo | sem o −4 por estar engajado, com aquelas armas | 4 |
+| Virtuoso | arma da perícia escolhida, sem ADE: +1 dado no ataque e no dano | 4 |
+| Atenção Sobrenatural | inimigos não ganham o bônus pelas costas | 4 |
+| Camuflagem / Exímio Atirador | alvo em cobertura ou ocultação | 4, com "Encontrar cobertura" |
+| Preparar Defesa / Preparação Rápida | inimigo no arco frontal: −2 na investida | 4 (lançar e impacto na 6) |
+| Detonador | ataque elétrico à distância: +2 (marca "elétrico" na arma) | 4 |
+| Saque Rápido | +2 na iniciativa | 4 (decisão do usuário: não entrou na 1b) |
+| Coro | aliado da mesma fé com Coro a até 1″: +1 cumulativo no ataque mágico | 5 |
+| Defesas Arcanas / Maestria Elemental / Conjurador de Combate | ataque mágico | 5 |
+| Emboscada (habilidade) | 1ª rodada, alvo ainda não ativado: ataque e dano ampliados | 5 |
+| Ágil, Gênio, Superpercepção, Acrobático (+3 Saltar) | sem condição | já existem; conferir |
+| Sólido como Rocha, Protegido, Cauteloso | dependem de derrubado e explosão | 6 |
+| Fúria Justa | reação | 6 |
+| Conselheiro, Superconsciência, Coordenação em Campo de Batalha, Sentinela de Ferro, Lutador Noturno, Caçador de Feras | alcance de comando, gigantes-a-vapor, furtividade ou "fera nativa" não existem no sistema | só texto |
+| Armadura de Couro do Alquimista | tipo de dano | 6 |
+
+- **Testes (unidade, na função pura):** Gangue com aliado exatamente na borda (conta), 0,1″ além (não conta), aliado com Alcance a 2″, +2 só se o aliado também tem Gangue; BAB na borda; aliado incapacitado; aliado oculto e revelado dão o mesmo bônus; alvo morto-vivo sem Sanguinário nem Precisão Anatômica; Movido a Dor com 0 e 1 de dano.
+- **Mostrar os efeitos (fatia 4):**
+  - cada habilidade/benefício com efeito estruturado mostra um selo: **"automática"**, **"condicional (depende do mapa)"** ou **"só texto"**;
+  - os cartões de rolagem listam os bônus aplicados pelo nome ("Gangue +1"), respeitando a regra do aliado oculto acima;
+  - a aba Combate mostra os bônus ativos durante a vez do personagem.
 
 ## 3. Arquitetura: visão e tempo real
 
@@ -177,11 +248,11 @@ Testes: geometria pura; fora da vez recusado; "conta como ter se movido"; mensag
 Testes: arco nos quatro lados e na borda; parede bloqueia, personagem não; visão não compartilhada; jogador nunca recebe paredes; parede nova invalida validação em curso.
 
 **4 — Ataque.**
-Armas no catálogo; cartões de ação embaixo do mapa (desabilitados com motivo); alvos destacados e dica de distância/alcance; "Encontrar cobertura"; investida (VEL + 3″, termina virada para o alvo, alvo à vista), corrida, Mirar; alvo engajado (–4 e novo alvo ao errar, §2.3); servidor rola, aplica dano na instância, gasta a ação e manda o cartão ao chat. Mestre: devolver ação, desfazer a última, aplicar/remover condição.
+Ações e ataques de criatura e chat privado do Mestre (§2.8, `mensagens.so_mestre`); efeitos passivos da fatia 4 e selos/bônus na tela (§2.9); Saque Rápido. Armas no catálogo; cartões de ação embaixo do mapa (desabilitados com motivo); alvos destacados e dica de distância/alcance; "Encontrar cobertura"; investida (VEL + 3″, termina virada para o alvo, alvo à vista), corrida, Mirar; alvo engajado (–4 e novo alvo ao errar, §2.3); servidor rola, aplica dano na instância, gasta a ação e manda o cartão ao chat. Mestre: devolver ação, desfazer a última, aplicar/remover condição.
 Testes: fórmulas, crítico, 1 e 6 automáticos; –5 entre efetivo e extremo e erro além; não ataca quem não vê; –4 contra engajado e novo alvo ao errar; cobertura/ocultação/deitar sem acumular, elevação soma, DEF base 5 (regra da casa); investida < 3″ e ≥ 3″.
 
 **5 — Magias e habilidades.**
-Alvo aliado ou si mesmo nas magias de benefício; ADE (círculo, §2.4) e **rajada pelo modelo do livro** (trapézio, §2.4); área de controle; amplificação com foco ou fadiga; reservas restritas e migração do `actionsUsed`; correção do `castSpell`; habilidade Emboscada.
+Efeitos passivos da fatia 5 (§2.9). Alvo aliado ou si mesmo nas magias de benefício; ADE (círculo, §2.4) e **rajada pelo modelo do livro** (trapézio, §2.4); área de controle; amplificação com foco ou fadiga; reservas restritas e migração do `actionsUsed`; correção do `castSpell`; habilidade Emboscada.
 Testes: casas atingidas pela rajada 6/8/10″ (trapézio) e pela ADE 3/4/5″; Recarga Rápida antes da rápida normal; Celeridade; Conjurador Rápido; não conjura depois de correr nem de Mirar; buff não aceita inimigo.
 
 **6 — Catálogo completo**: ações que faltam, condições, reações das habilidades (pergunta ao dono; Mestre pode decidir).
@@ -221,3 +292,9 @@ Testes: casas atingidas pela rajada 6/8/10″ (trapézio) e pela ADE 3/4/5″; R
 21. Demais dúvidas: leitura literal com página, marcada "a confirmar".
 22. Emboscada pelo livro (rodada surpresa, p. 197), na fatia 1b.
 23. Regra geral: o livro prevalece sobre o que o usuário disse; sem texto no livro, regra da casa proposta e marcada.
+24. Aliado oculto com bônus (ex.: Gangue): cartão público só com o total; o privado do Mestre com o detalhe; teste de vazamento.
+25. Saque Rápido espera a fatia 4.
+26. Alvo atingido por criatura oculta: nenhum cartão, só o dano na ficha, sem atacante.
+27. Espiral das criaturas pelo livro: 4 com espiral, 13 com valor simples.
+28. Selos de efeito, bônus por nome no cartão e bônus ativos na aba Combate: fatia 4.
+29. Rodada surpresa sem detecção: outra rodada surpresa (p. 197); a batalha só começa no "Detectados".
