@@ -13,7 +13,7 @@ import { seenTurn } from "@/lib/engine/combat";
 
 const idx = indexCatalog(catalogFromFiles);
 import { createTestUser, deleteTestUsers } from "@/test/users";
-import { castSpell, chooseAdvance, createCharacterNote, editInventory, getCharacter, magicNewRound, rollSpell, spendBoost, updateCharacterState } from "./characters";
+import { castSpell, chooseAdvance, createCharacterNote, editInventory, getCharacter, magicNewRound, rollSpell, spendBoost, startTurnState, updateCharacterState } from "./characters";
 import { seenOf } from "./seen-state";
 import { endNegotiation, negotiate, setMoney } from "./shop";
 import { endCombat, endTurn, startCombat } from "./combat";
@@ -303,5 +303,26 @@ describe("regras corrigidas", () => {
     await editInventory(id, master, { type: "money", money: 98 });
     const after = await db.select({ id: chatMessages.id }).from(chatMessages).where(and(eq(chatMessages.tableId, tableId), like(chatMessages.content, `${name}:%`)));
     expect(after).toHaveLength(2);
+  });
+});
+
+describe("estado gravado inválido num campo não apaga os outros", () => {
+  // Ex.: um campo gravado por uma versão antiga, que a validação de hoje recusa.
+  const broken = { marks: m(3), magic: { focus: 1, fatigue: 0, exhausted: 0 }, actionsUsed: ["voar"] };
+
+  it("início do turno: ações zeram e a espiral fica", async () => {
+    const id = await newCharacter({ state: broken });
+    await startTurnState(id);
+    const state = (await read(id)).state as Record<string, unknown>;
+    expect(state.marks).toEqual(m(3));
+    expect(state.actionsUsed).toEqual([]);
+  });
+
+  it("marcar dano: a magia gravada fica", async () => {
+    const id = await newCharacter({ state: { ...broken, actionsUsed: undefined, marks: [1, 0, 0] } });
+    expect((await updateCharacterState(id, player, { marks: m(2) })).ok).toBe(true);
+    const state = (await read(id)).state as Record<string, unknown>;
+    expect(state.marks).toEqual(m(2));
+    expect(state.magic).toEqual(broken.magic);
   });
 });

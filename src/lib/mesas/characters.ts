@@ -28,7 +28,7 @@ import { logManualChange, sendChatMessage, sendChatRolls } from "./chat";
 import { CHANGED_MEANWHILE, updateIfUnchanged } from "@/lib/db/guarded";
 import { isArcaneShot, newRound, spendMagic, type MagicState, type Tradition } from "@/lib/engine/magic";
 import { addItem, isCatalogItem, itemKey, startingInventory } from "@/lib/engine/inventory";
-import { advanceSchema, characterStateSchema, inventoryOpSchema, choicesSchema, detailsSchema, noteSchema } from "./character-schemas";
+import { advanceSchema, characterStateSchema, inventoryOpSchema, choicesSchema, detailsSchema, mergeState, noteSchema } from "./character-schemas";
 import { matchesSeen, type SeenPart, type SeenState } from "./seen-state";
 
 // Mesma regra do resto de mesas/: o backend usa a conexão privilegiada (ignora RLS), então
@@ -326,17 +326,18 @@ export async function updateCharacterState(characterId: string, userId: string, 
   if (!sheet) return { ok: false, errors: ["Ficha indisponível."] };
   const rows = actionRows(idx, { abilities: sheet.abilities.map((x) => x.slug), benefits: sheet.benefits.map((x) => x.slug) });
   if (next.data.actionsUsed && !validActionsUsed(next.data.actionsUsed, rows)) return { ok: false, errors: ["Combinação de ações inválida."] };
-  const previous = characterStateSchema.safeParse(a.state);
-  const merged = {
-    marks: next.data.marks ? clampMarks(next.data.marks, spiralBranches(sheet.vitality)) : previous.success ? previous.data.marks : undefined,
-    actionsUsed: next.data.actionsUsed ?? (previous.success ? previous.data.actionsUsed : undefined),
-    magic: previous.success ? previous.data.magic : undefined, // só o servidor muda foco/fadiga
-  };
+  // Só dano e ações vêm do cliente (foco/fadiga, só o servidor muda); o resto do estado gravado fica.
+  const merged = mergeState(a.state, {
+    ...(next.data.marks && { marks: clampMarks(next.data.marks, spiralBranches(sheet.vitality)) }),
+    ...(next.data.actionsUsed && { actionsUsed: next.data.actionsUsed }),
+  }) as { marks?: number[]; actionsUsed?: TurnSpend[] };
   if (!(await updateIfUnchanged(characters, byId(characterId), [[characters.state, a.state]], { state: merged }))) return CHANGED;
   const savedAt = Date.now(); // depois de gravar
   // Marcar dano na espiral é edição manual; gastar ação pelos botões do combate não vai para o chat.
   const total = (m: number[] | undefined) => (m ?? []).reduce((n, x) => n + x, 0);
-  const before = total(previous.success ? previous.data.marks : undefined);
+  // Marcas gravadas validadas sozinhas: outro campo inválido no estado não faz o log dizer "de 0".
+  const gravadas = characterStateSchema.shape.marks.safeParse((a.state as { marks?: unknown } | null)?.marks);
+  const before = total(gravadas.success ? gravadas.data : undefined);
   if (next.data.marks && isPlayerEdit(a) && total(merged.marks) !== before) {
     await logManualChange(a.tableId, userId, { characterId, characterName: a.name, field: "marcas", label: "marcas de dano", from: String(before), to: String(total(merged.marks)) });
   }
@@ -585,8 +586,7 @@ function magicOf(state: unknown, arc: number): MagicState {
 
 /** Grava o estado só se ele ainda for o que foi lido (`state`); false = outra mudança chegou antes. */
 async function saveState(characterId: string, state: unknown, patch: Record<string, unknown>) {
-  const prev = characterStateSchema.safeParse(state ?? {});
-  return updateIfUnchanged(characters, byId(characterId), [[characters.state, state]], { state: { ...(prev.success ? prev.data : {}), ...patch } });
+  return updateIfUnchanged(characters, byId(characterId), [[characters.state, state]], { state: mergeState(state, patch) });
 }
 
 /** O personagem está num combate em andamento? E é a vez dele? (conjurar em combate só na própria vez). */
@@ -700,9 +700,8 @@ export async function turnStartState(characterId: string) {
   const details = detailsSchema.safeParse(row.details);
   const sheet = choices.success && details.success ? evaluateCharacter(await getCatalogIndex(), choices.data, details.data, row).sheet : null;
   const arc = sheet?.attributes.ARC ?? 0;
-  const prev = characterStateSchema.safeParse(row.state ?? {});
   const patch = { actionsUsed: [], ...(sheet?.tradition ? { magic: newRound(magicOf(row.state, arc), arc) } : {}) };
-  return { seen: row.state, state: { ...(prev.success ? prev.data : {}), ...patch } };
+  return { seen: row.state, state: mergeState(row.state, patch) };
 }
 
 /** Início do turno gravado sozinho (sem checar dono: chamado pelo servidor do combate). */

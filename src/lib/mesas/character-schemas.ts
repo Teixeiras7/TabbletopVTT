@@ -94,3 +94,16 @@ export const noteSchema = z.object({
   title: z.string().trim().min(1, "Dê um título à nota.").max(80, "Título muito longo (máximo 80)."),
   content: z.string().trim().min(1, "Escreva a nota.").max(5000, "Nota muito longa (máximo 5000)."),
 });
+
+/**
+ * Estado gravado + mudança feita pelo servidor (início do turno, conjurar, ampliar). Se um campo gravado não passar na
+ * validação, os outros não se perdem: ficam os campos do estado como estavam (só a mudança é aplicada por cima), em vez
+ * de gravar só a mudança e apagar a espiral, a magia ou as ações.
+ */
+export function mergeState(state: unknown, patch: Record<string, unknown>): Record<string, unknown> {
+  const parsed = characterStateSchema.safeParse(state ?? {});
+  if (parsed.success) return { ...parsed.data, ...patch };
+  const raw = typeof state === "object" && state !== null ? (state as Record<string, unknown>) : {};
+  const kept = Object.fromEntries(Object.keys(characterStateSchema.shape).filter((k) => k in raw).map((k) => [k, raw[k]]));
+  return { ...kept, ...patch };
+}
