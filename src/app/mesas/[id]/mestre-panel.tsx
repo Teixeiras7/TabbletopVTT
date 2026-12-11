@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import type { XpCharacter } from "@/lib/mesas/xp";
 import type { AmbushSide } from "@/lib/engine/combat";
+import { OFFLINE, offline, safe } from "@/lib/offline";
 import { cn } from "@/lib/utils";
 import { giveXpAction, listXpAction } from "./mestre-actions";
 import { combatAction } from "./actions";
@@ -46,7 +47,7 @@ export function MestrePanel({
   async function startCombat() {
     if (!sceneId) return;
     setStarting(true);
-    const result = await combatAction(sceneId, "start", undefined, ambush || undefined);
+    const result = await safe(combatAction(sceneId, "start", undefined, ambush || undefined), offline);
     setStarting(false);
     setCombatError(result.ok ? null : result.error);
   }
@@ -121,7 +122,7 @@ function XpDialog({ tableId, onClose, onGiven }: { tableId: string; onClose: () 
       return setMessage({ text: "Cada valor precisa ser um número inteiro de 1 a 50.", error: true });
     }
     setSaving(true);
-    const result = await giveXpAction(tableId, chosen);
+    const result = await safe(giveXpAction(tableId, chosen), { ok: false, message: OFFLINE });
     setSaving(false);
     if (!result.ok) return setMessage({ text: result.message ?? "Não foi possível dar o XP.", error: true });
     setMessage({

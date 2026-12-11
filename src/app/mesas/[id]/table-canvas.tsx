@@ -25,6 +25,7 @@ import {
 } from "@/lib/mesas/map";
 import type { CombatState } from "@/lib/engine/combat";
 import type { TokenView } from "@/lib/mesas/tokens";
+import { safe } from "@/lib/offline";
 import { initialSync, onNotice, onOwnWrite, onRefresh, onResponse, sheetsChanged } from "@/lib/mesas/scene-sync";
 import { placeCreatureTokenAction, placeTokenAction, removeCreatureTokenAction, removeTokenAction, sceneViewAction } from "./actions";
 import { CombatTracker } from "./combat-tracker";
@@ -136,6 +137,13 @@ export function TableCanvas({
   const stageRef = useRef<Konva.Stage>(null);
   // Menu do token (botão direito ou toque longo): o id do token, ou null fechado.
   const [menu, setMenu] = useState<string | null>(null);
+  // Aviso curto sobre o mapa (token que não pôde ser movido ou tirado); some sozinho.
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const menuRef = useRef<HTMLDivElement>(null);
   // Tabuleiro: a mesma conta do servidor (lib/mesas/map.ts), com o tamanho da imagem carregada.
   const area = boardArea(backgroundImage && { width: backgroundImage.width, height: backgroundImage.height }, gridSize);
@@ -434,10 +442,22 @@ export function TableCanvas({
 
   /** Personagem ou criatura (instância) colocados ou movidos para a casa. */
   async function place(ref: TokenRef, cell: { x: number; y: number }) {
+    const before = tokens.find((t) => refOf(t)?.id === ref.id); // undefined: token novo, vindo da lateral
     setTokens((prev) => prev.map((t) => (refOf(t)?.id === ref.id ? { ...t, ...cell, grid: gridSize } : t))); // move na hora
-    // Busca em seguida: aceito, mostra o token (um token novo não tem como aparecer antes); recusado, desfaz o local.
-    if (ref.kind === "personagem") await placeTokenAction(sceneId, ref.id, cell.x, cell.y);
-    else await placeCreatureTokenAction(sceneId, ref.id, cell.x, cell.y);
+    const call = ref.kind === "personagem" ? placeTokenAction(sceneId, ref.id, cell.x, cell.y) : placeCreatureTokenAction(sceneId, ref.id, cell.x, cell.y);
+    settle(await safe(call, null), before, "mover");
+  }
+
+  /**
+   * Depois de pôr, mover ou tirar: busca em seguida (aceito, mostra o token; um token novo não tem como aparecer
+   * antes). Recusado (false) ou sem rede (null): só aquele token volta a como estava (os outros, movidos no meio ou
+   * vindos do Realtime, ficam) e um aviso diz o que houve.
+   */
+  function settle(ok: boolean | null, before: TokenView | undefined, what: "mover" | "tirar") {
+    if (!ok) {
+      if (before) setTokens((prev) => [...prev.filter((t) => t.id !== before.id), before]);
+      setNotice(ok === null ? `Sem conexão: não deu para ${what} o token.` : `Não deu para ${what} o token.`);
+    }
     ownWrite();
   }
 
@@ -445,10 +465,10 @@ export function TableCanvas({
   async function remove(t: TokenView) {
     const ref = refOf(t);
     if (!ref) return;
+    const before = t;
     setTokens((prev) => prev.filter((x) => x.id !== t.id));
-    if (ref.kind === "personagem") await removeTokenAction(sceneId, ref.id);
-    else await removeCreatureTokenAction(sceneId, ref.id);
-    ownWrite();
+    const call = ref.kind === "personagem" ? removeTokenAction(sceneId, ref.id) : removeCreatureTokenAction(sceneId, ref.id);
+    settle(await safe(call, null), before, "tirar");
   }
 
   /** Abre a ficha do token: a barra lateral (Fichas) ou a ficha da criatura (aba Mestre) ouvem o aviso. */
@@ -483,6 +503,11 @@ export function TableCanvas({
       }}
       onDrop={handleDrop}
     >
+      {notice && (
+        <p role="alert" className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-md border border-destructive/40 bg-card px-3 py-2 text-sm text-destructive shadow-lg">
+          {notice}
+        </p>
+      )}
       <CombatTracker sceneId={sceneId} combat={combat} tokens={tokens} currentUserId={currentUserId} isMaster={isMaster} onChanged={ownWrite} />
       <Stage
         ref={stageRef}

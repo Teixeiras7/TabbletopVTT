@@ -12,6 +12,7 @@ import { creatureDamage, healBy, type CreatureState } from "@/lib/engine/creatur
 import { CREATURE_DRAG_TYPE, CREATURES_CHANNEL, OPEN_SHEET_EVENT, SCENE_CHANGED_EVENT, type OpenSheetDetail } from "@/lib/mesas/map";
 import { IMAGE_HINT, prepareImage } from "@/lib/mesas/prepare-image";
 import type { BestiaryEntry, BulkAction, CreatureListItem, CreatureSheet } from "@/lib/mesas/creatures";
+import { OFFLINE, offline, safe } from "@/lib/offline";
 import { cn } from "@/lib/utils";
 import {
   addCreaturesAction,
@@ -94,7 +95,8 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
       return next;
     });
 
-  const reload = useCallback(() => listCreaturesAction(tableId).then(setList, () => setList(null)), [tableId]);
+  // Falha ao buscar: a lista que já estava na tela fica (o erro da ação aparece); null só se nunca carregou.
+  const reload = useCallback(() => listCreaturesAction(tableId).then(setList, () => setList((l) => l ?? null)), [tableId]);
   useEffect(() => {
     void reload();
   }, [reload]);
@@ -128,11 +130,12 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
   }, []);
 
   async function run(task: () => Promise<Result>) {
-    const r = await task();
+    const r = await safe(task(), offline);
     setError(r.ok ? null : (r.error ?? "Não foi possível."));
     await reload();
     notify();
     sceneChanged();
+    return r.ok;
   }
 
   async function bulk(action: BulkAction) {
@@ -141,8 +144,8 @@ export function CreaturesSection({ tableId }: { tableId: string }) {
       const many = ids.length === 1 ? "1 criatura" : `${ids.length} criaturas`;
       if (!(await confirm(`Apagar ${many}?`, { message: "Saem da mesa e do mapa. A imagem de cada tipo continua salva na mesa.", confirmLabel: "Apagar" }))) return;
     }
-    await run(() => bulkCreaturesAction(tableId, ids, action));
-    if (action === "apagar") setPicked(new Set());
+    // A seleção só some se apagou mesmo (com erro, dá para tentar de novo).
+    if ((await run(() => bulkCreaturesAction(tableId, ids, action))) && action === "apagar") setPicked(new Set());
   }
 
   async function remove(c: CreatureListItem) {
@@ -501,7 +504,8 @@ export function CreatureSheetContent({
   // Gravações em fila: cada clique grava o valor inteiro, e a ordem de chegada é a dos cliques.
   const queue = useRef(Promise.resolve());
 
-  const fetchSheet = useCallback(() => creatureSheetAction(id).then(setSheet, () => setSheet(null)), [id]);
+  // null = a criatura não existe mais. Sem rede, a ficha da tela fica (e o erro aparece), em vez de sumir.
+  const fetchSheet = useCallback(() => creatureSheetAction(id).then(setSheet, () => setError(OFFLINE)), [id]);
   useEffect(() => {
     if (!initial) void fetchSheet();
   }, [fetchSheet, initial]);
@@ -516,8 +520,9 @@ export function CreatureSheetContent({
   function save(input: { damage?: number; marks?: number[] }) {
     setSheet((s) => s && { ...s, state: { ...s.state, ...input } });
     queue.current = queue.current.then(async () => {
-      const r = await setCreatureDamageAction(id, input).catch(() => ({ ok: false as const, error: "Sem conexão." }));
+      const r = await safe(setCreatureDamageAction(id, input), offline);
       setError(r.ok ? null : (r.error ?? "Não foi possível gravar."));
+      if (!r.ok) await fetchSheet(); // desfaz o que a tela mostrou (o valor gravado volta)
       changed();
     });
   }
@@ -531,7 +536,7 @@ export function CreatureSheetContent({
     const data = new FormData();
     if (prepared.ok) data.set("file", prepared.file);
     const r = prepared.ok
-      ? await uploadCreatureImageAction(sheet.tableId, sheet.creature.slug, data).catch(() => ({ ok: false as const, error: "Sem conexão." }))
+      ? await safe(uploadCreatureImageAction(sheet.tableId, sheet.creature.slug, data), offline)
       : { ok: false as const, error: prepared.message };
     setUploading(false);
     setImageError(r.ok ? null : r.error);
@@ -547,7 +552,7 @@ export function CreatureSheetContent({
     const name = typeName(sheet.label);
     if (!(await confirm(`Remover a imagem de ${name}?`, { message: "Todas as criaturas deste tipo na mesa voltam ao disco com a inicial.", confirmLabel: "Remover" }))) return;
     setUploading(true);
-    const r = await removeCreatureImageAction(sheet.tableId, sheet.creature.slug).catch(() => ({ ok: false as const, error: "Sem conexão." }));
+    const r = await safe(removeCreatureImageAction(sheet.tableId, sheet.creature.slug), offline);
     setUploading(false);
     setImageError(r.ok ? null : r.error);
     if (r.ok) {

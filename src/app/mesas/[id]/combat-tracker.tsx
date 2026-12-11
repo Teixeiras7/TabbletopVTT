@@ -6,6 +6,7 @@ import { confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
 import { entryKey, seenTurn, type CombatState, type Initiative } from "@/lib/engine/combat";
 import type { TokenView } from "@/lib/mesas/tokens";
+import { offline, safe } from "@/lib/offline";
 import { cn } from "@/lib/utils";
 import { combatAction, setInitiativeTotalAction } from "./actions";
 
@@ -40,7 +41,7 @@ export function CombatTracker({
     if (!combat) return;
     setBusy(true);
     // Manda a vez que está na tela: se ela já passou (clique duplo, ou outro encerrou antes), o servidor recusa.
-    const result = await combatAction(sceneId, action, seenTurn(combat) ?? undefined);
+    const result = await safe(combatAction(sceneId, action, seenTurn(combat) ?? undefined), offline);
     onChanged();
     setBusy(false);
     setError(result.ok ? null : result.error);
@@ -58,7 +59,7 @@ export function CombatTracker({
     const seen = combat && seenTurn(combat);
     if (!seen || value.trim() === "" || total === i.total) return;
     setBusy(true);
-    const result = await setInitiativeTotalAction(sceneId, seen, { tipo: i.tipo, id: i.id }, total);
+    const result = await safe(setInitiativeTotalAction(sceneId, seen, { tipo: i.tipo, id: i.id }, total), offline);
     onChanged();
     setBusy(false);
     setError(result.ok ? null : result.error);

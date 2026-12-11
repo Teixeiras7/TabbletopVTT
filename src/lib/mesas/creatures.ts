@@ -12,7 +12,8 @@ import { LIMITS, limitMessage } from "./limits";
 // não ajusta e não apaga. Nada daqui vai para o chat (revelaria uma criatura oculta).
 
 type Result = { ok: true } | { ok: false; error: string };
-const MASTER_ONLY = { ok: false as const, error: "Só o Mestre mexe nas criaturas." };
+// Mesma resposta para criatura apagada e para quem não é o Mestre (não diz se o id existe).
+const MASTER_ONLY = { ok: false as const, error: "Essa criatura não existe mais, ou só o Mestre mexe nela." };
 const OUT_OF_CATALOG = { ok: false as const, error: "Esta criatura não está mais no Bestiário." };
 
 /** `vitality` do livro (null se a criatura saiu do Bestiário), para a lista mostrar quanto resta; `imageUrl` do tipo na mesa. */

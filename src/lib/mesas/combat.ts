@@ -148,7 +148,7 @@ export async function startCombat(sceneId: string, userId: string, ambush?: Ambu
   const order = rollInitiative(await entrants(people, creatures));
   const state: CombatState = { round: 1, turn: 0, order, ...(ambush && { surprise: { side: ambush } }) };
   if (!(await saveTurn(sceneId, null, state))) return { ok: false, error: "O combate já começou." }; // só um início vale
-  await sendChatRolls(scene.tableId, userId, initiativeCards(order));
+  await announce(scene.tableId, userId, initiativeCards(order));
   return { ok: true };
 }
 
@@ -179,7 +179,7 @@ export async function endTurn(sceneId: string, userId: string, seen: SeenTurn): 
   const next = nextTurn(scene.combat, map.keys, joining);
   if (next.order.length === 0) return (await save(sceneId, scene.combat, null)) ? { ok: true } : CHANGED;
   if (!(await saveTurn(sceneId, scene.combat, next))) return CHANGED;
-  await sendChatRolls(scene.tableId, userId, initiativeCards(joining));
+  await announce(scene.tableId, userId, initiativeCards(joining));
   return { ok: true };
 }
 
@@ -218,6 +218,14 @@ export async function detected(sceneId: string, userId: string, seen: SeenTurn):
   const order = rollInitiative(await entrants(map.people, map.creatures));
   if (order.length === 0) return (await save(sceneId, scene.combat, null)) ? { ok: true } : CHANGED;
   if (!(await saveTurn(sceneId, scene.combat, { round: 1, turn: 0, order }))) return CHANGED;
-  await sendChatRolls(scene.tableId, userId, initiativeCards(order));
+  await announce(scene.tableId, userId, initiativeCards(order));
   return { ok: true };
+}
+
+/**
+ * Cartões de iniciativa no chat, depois de o combate já estar gravado: se o chat falhar, a ação continua valendo
+ * (devolver erro faria a tela dizer que não deu certo, com o combate já em andamento). Só fica no log do servidor.
+ */
+async function announce(...args: Parameters<typeof sendChatRolls>) {
+  await sendChatRolls(...args).catch((error: unknown) => console.error("Cartões de iniciativa não foram ao chat:", error));
 }

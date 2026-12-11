@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { EQUIPMENT_CATEGORIES, type Equipment, type EquipmentCategory } from "@/lib/catalog/schemas";
 import { priceWith } from "@/lib/engine/shop";
 import type { CharacterResult } from "@/lib/mesas/characters";
+import { OFFLINE, safe } from "@/lib/offline";
 import type { ShopCharacter, ShopView } from "@/lib/mesas/shop";
 import { cn } from "@/lib/utils";
 import {
@@ -64,14 +65,14 @@ function ShopDialog({ tableId, onClose }: { tableId: string; onClose: () => void
   // A rolagem de Negociação vale enquanto a Loja está aberta; o Mestre, ao fechar, libera a próxima rolagem.
   // O jogador fechar não zera nada (senão rolaria de novo até tirar uma % boa).
   function close() {
-    if (view?.isMaster) for (const c of view.characters) if (c.negotiated.buy || c.negotiated.sell) void endNegotiationAction(c.id);
+    if (view?.isMaster) for (const c of view.characters) if (c.negotiated.buy || c.negotiated.sell) void endNegotiationAction(c.id).catch(() => {}); // melhor esforço: sem rede, a negociação fica até a próxima vez
     onClose();
   }
 
   async function act(key: string, run: () => Promise<CharacterResult>, success: string) {
     setBusy(key);
-    const result = await run();
-    await reload();
+    const result = await safe(run(), { ok: false, errors: [OFFLINE] });
+    await reload().catch(() => {}); // sem rede: fica a tela de antes, com o erro abaixo
     setBusy(null);
     setMessage(result.ok ? { text: success, error: false } : { text: result.errors.join(" "), error: true });
   }
