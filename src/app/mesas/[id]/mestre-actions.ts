@@ -21,6 +21,8 @@ import {
   setCreatureDamage,
   setCreatureHidden,
   setCreatureImage,
+  releaseCreatureImagePath,
+  reserveCreatureImage,
   type CreatureListItem,
   type CreatureSheet,
 } from "@/lib/mesas/creatures";
@@ -111,17 +113,26 @@ export async function uploadCreatureImageAction(tableId: string, slug: string, f
   if (!p.success) return invalid;
   const image = await readImage(formData.get("file"), "character");
   if (!image.ok) return { ok: false, error: image.message };
+  const reserved = await reserveCreatureImage(p.data.tableId, user.id); // a policy do Storage só aceita nome reservado
+  if (!reserved.ok) return reserved;
+  const { path } = reserved;
   const supabase = await createSupabaseServerClient();
-  const path = storagePath.creature(p.data.tableId, randomUUID());
-  const imageUrl = await uploadImage(supabase, "character", path, image);
-  if (!imageUrl) return { ok: false, error: "Não foi possível enviar a imagem." };
   const bucket = supabase.storage.from(IMAGE_KINDS.character.bucket);
+  // Apaga o arquivo e, só se apagou de fato, libera a reserva (arquivo que ficou continua contando no teto da mesa).
+  const discard = async (file: string) => {
+    if ((await bucket.remove([file])).data?.length) await releaseCreatureImagePath(p.data.tableId, file);
+  };
+  const imageUrl = await uploadImage(supabase, "character", path, image);
+  if (!imageUrl) {
+    await releaseCreatureImagePath(p.data.tableId, path); // o Storage recusou: o arquivo não chegou a existir
+    return { ok: false, error: "Não foi possível enviar a imagem." };
+  }
   const saved = await setCreatureImage(p.data.tableId, user.id, p.data.slug, imageUrl, path);
   if (!saved.ok) {
-    await bucket.remove([path]);
+    await discard(path);
     return saved;
   }
-  if (saved.oldPath) await bucket.remove([saved.oldPath]); // falhando, sobra na pasta da mesa e sai ao apagar a mesa
+  if (saved.oldPath) await discard(saved.oldPath); // falhando, sobra na pasta da mesa e sai ao apagar a mesa
   return { ok: true, imageUrl };
 }
 
@@ -133,7 +144,9 @@ export async function removeCreatureImageAction(tableId: string, slug: string): 
   const r = await removeCreatureImage(p.data.tableId, user.id, p.data.slug);
   if (!r.ok) return r;
   // falhando, o arquivo sobra na pasta da mesa (nome que ninguém conhece) e sai ao apagar a mesa
-  if (r.oldPath) await (await createSupabaseServerClient()).storage.from(IMAGE_KINDS.character.bucket).remove([r.oldPath]);
+  if (r.oldPath && (await (await createSupabaseServerClient()).storage.from(IMAGE_KINDS.character.bucket).remove([r.oldPath])).data?.length) {
+    await releaseCreatureImagePath(p.data.tableId, r.oldPath);
+  }
   return { ok: true };
 }
 

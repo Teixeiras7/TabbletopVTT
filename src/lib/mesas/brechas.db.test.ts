@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, chatMessages, combats, gameTableMembers, gameTables, infos, profiles, scenes, tokens } from "@/lib/db/schema";
+import { characters, chatMessages, combats, creatureImageReservations, gameTableMembers, gameTables, infos, profiles, scenes, tokens } from "@/lib/db/schema";
 import { seenTurn } from "@/lib/engine/combat";
 import { TAG, caster, details } from "@/test/fixtures";
 import { createTestUser, deleteTestUsers } from "@/test/users";
@@ -18,6 +18,7 @@ import { sendChatMessage } from "./chat";
 import { createInfo, deleteInfo, getEditableInfo, updateInfo } from "./infos";
 import { negotiate, setMoney } from "./shop";
 import { removeTableImages } from "./storage";
+import { releaseCreatureImagePath, reserveCreatureImage } from "./creatures";
 
 const U = "00000000-0000-0000-0000-000000000000";
 const big = (n: number) => "€".repeat(n); // 3 bytes por caractere: o maior texto real que o zod aceita
@@ -68,12 +69,12 @@ afterAll(async () => {
 });
 
 describe("acesso direto ao banco (REST/Realtime)", () => {
-  it("authenticated só tem SELECT nas 7 tabelas com policy de leitura; anon nada; catálogo, tokens e combates fechados", async () => {
+  it("authenticated só tem SELECT nas 8 tabelas com policy de leitura; anon nada; catálogo, tokens e combates fechados", async () => {
     const rows = await db.execute<{ grantee: string; table_name: string; privilege_type: string }>(sql`
       select grantee, table_name, privilege_type from information_schema.role_table_grants
       where table_schema = 'public' and grantee in ('anon', 'authenticated') order by 1, 2, 3`);
     expect(rows.map((r) => `${r.grantee}:${r.table_name}:${r.privilege_type}`)).toEqual(
-      ["cenas", "infos", "membros", "mensagens", "mesas", "perfis", "personagens"].map((t) => `authenticated:${t}:SELECT`),
+      ["cenas", "imagens_criaturas_reservas", "infos", "membros", "mensagens", "mesas", "perfis", "personagens"].map((t) => `authenticated:${t}:SELECT`),
     );
   });
 
@@ -332,23 +333,63 @@ describe("Storage: imagem de criatura com nome aleatório, só o Mestre da mesa"
     const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const put = async (who: typeof owner, name: string) =>
       (await who.client.storage.from("character-images").upload(name, png, { upsert: true, contentType: "image/png" })).error === null;
-    const file = `${randomUUID()}`;
-    expect(await put(owner, `${mesa}/criaturas/${file}`)).toBe(true);
+    const reserved = await reserveCreatureImage(mesa, owner.id);
+    if (!reserved.ok) throw new Error(reserved.error);
+    const file = reserved.path.split("/").pop()!;
+    expect(await put(owner, reserved.path)).toBe(true);
+    expect(await put(owner, `${mesa}/criaturas/${randomUUID()}`)).toBe(false); // nome sem reserva (0043)
     expect(await put(owner, `${mesa}/criaturas/thrullg`)).toBe(false); // nome previsível
-    expect(await put(owner, `${mesa}/criaturas/${randomUUID()}x`)).toBe(false);
-    expect(await put(member, `${mesa}/criaturas/${randomUUID()}`)).toBe(false); // jogador não envia
+    expect(await put(owner, `${reserved.path}x`)).toBe(false);
+    expect(await put(member, reserved.path)).toBe(false); // jogador não envia, nem no caminho reservado
+    expect((await reserveCreatureImage(mesa, member.id)).ok).toBe(false); // nem reserva
     const listed = await member.client.storage.from("character-images").list(`${mesa}/criaturas`);
     expect(listed.data ?? []).toEqual([]); // jogador não lista (nem a pasta da mesa)
     expect((await member.client.storage.from("character-images").list(mesa)).data ?? []).toEqual([]);
     expect((await admin.storage.from("character-images").list(`${mesa}/criaturas`)).data?.map((x) => x.name)).toEqual([file]); // o arquivo existe
     expect((await owner.client.storage.from("character-images").list(`${mesa}/criaturas`)).data?.map((x) => x.name)).toEqual([file]);
     // remover a imagem: o Mestre apaga o arquivo; o jogador não
-    const other = `${mesa}/criaturas/${randomUUID()}`;
+    const second = await reserveCreatureImage(mesa, owner.id);
+    if (!second.ok) throw new Error(second.error);
+    const other = second.path;
     expect(await put(owner, other)).toBe(true);
     expect((await member.client.storage.from("character-images").remove([other])).data ?? []).toEqual([]);
     expect((await owner.client.storage.from("character-images").remove([other])).data).toHaveLength(1);
     expect((await admin.storage.from("character-images").list(`${mesa}/criaturas`)).data?.map((x) => x.name)).toEqual([file]);
     expect(await removeTableImages(owner.client, mesa)).toBe(true); // apagar a mesa leva junto (2E)
     expect((await admin.storage.from("character-images").list(`${mesa}/criaturas`)).data).toEqual([]);
+  });
+});
+
+describe("Storage: reserva de imagem de criatura (teto por mesa, 0043)", () => {
+  // A policy só aceita um nome reservado pelo servidor; a reserva tem teto por mesa. Sem ela, o Mestre enchia o
+  // bucket chamando a API do Storage direto (a 0039 só conferia o formato do nome).
+  it(`só o Mestre reserva; até ${LIMITS.creatureImagesPerTable} por mesa; liberar abre vaga`, async () => {
+    const mesa = await newTable(master, `${TAG} reservas`);
+    expect((await reserveCreatureImage(mesa, player)).ok).toBe(false);
+    const paths: string[] = [];
+    for (let i = 0; i < LIMITS.creatureImagesPerTable; i++) {
+      const r = await reserveCreatureImage(mesa, master);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.path).toMatch(new RegExp(`^${mesa}/criaturas/[0-9a-f-]{36}$`));
+      paths.push(r.path);
+    }
+    const full = await reserveCreatureImage(mesa, master);
+    expect(full.ok ? "" : full.error).toMatch(/Limite de \d+ imagens/);
+    await releaseCreatureImagePath(mesa, paths[0]!);
+    expect((await reserveCreatureImage(mesa, master)).ok).toBe(true);
+  });
+
+  it("pedidos juntos não passam do teto (o banco trava a mesa a cada reserva)", async () => {
+    const mesa = await newTable(master, `${TAG} reservas juntas`);
+    const results = await Promise.all(Array.from({ length: LIMITS.creatureImagesPerTable + 10 }, () => reserveCreatureImage(mesa, master)));
+    expect(results.filter((r) => r.ok)).toHaveLength(LIMITS.creatureImagesPerTable);
+    const [row] = await db.execute<{ n: number }>(sql`select count(*)::int as n from imagens_criaturas_reservas where mesa_id = ${mesa}`);
+    expect(row?.n).toBe(LIMITS.creatureImagesPerTable);
+  });
+
+  it("a reserva só aceita caminho dentro da pasta criaturas da própria mesa (CHECK)", async () => {
+    const mesa = await newTable(master, `${TAG} reserva fora`);
+    await expect(db.insert(creatureImageReservations).values({ tableId: mesa, path: `${randomUUID()}/criaturas/${randomUUID()}` })).rejects.toThrow();
+    await expect(db.insert(creatureImageReservations).values({ tableId: mesa, path: `${mesa}/${randomUUID()}/image` })).rejects.toThrow();
   });
 });

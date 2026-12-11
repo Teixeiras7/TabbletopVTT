@@ -1,12 +1,14 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { creatureImages, creatureInstances, gameTables } from "@/lib/db/schema";
+import { creatureImageReservations, creatureImages, creatureInstances, gameTables } from "@/lib/db/schema";
 import { getCatalog, getCreatures } from "@/lib/catalog/db";
 import type { CreatureEntry, CreatureVitality } from "@/lib/catalog/schemas";
 import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
 import { creatureDamage, creatureLabel, type CreatureState } from "@/lib/engine/creature";
 import { LIMITS, limitMessage } from "./limits";
+import { storagePath } from "./images";
 
 // Criaturas do Bestiário na mesa (fatia 1b). Tudo só para o Mestre: o jogador não lista, não vê a ficha, não revela,
 // não ajusta e não apaga. Nada daqui vai para o chat (revelaria uma criatura oculta).
@@ -153,6 +155,31 @@ export async function creatureWindowSheet(tableId: string, id: string, userId: s
 }
 
 export type CreatureSheet = NonNullable<Awaited<ReturnType<typeof creatureSheet>>>;
+
+/**
+ * Reserva o caminho de um arquivo novo de imagem de criatura (nome aleatório, na pasta da mesa), antes do envio ao
+ * Storage: a policy só aceita nome reservado (0043). Só o Mestre. O teto por mesa é do banco (trigger
+ * teto_de_quantidade, que trava a mesa: pedidos juntos não passam dele).
+ */
+export async function reserveCreatureImage(tableId: string, userId: string): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+  const path = storagePath.creature(tableId.toLowerCase(), randomUUID()); // o CHECK compara com mesa_id::text (minúsculo)
+  try {
+    const [row] = await db.execute<{ path: string }>(sql`
+      insert into ${creatureImageReservations} (caminho, mesa_id)
+      select ${path}, ${tableId} where exists (select 1 from ${gameTables} where id = ${tableId} and dono_id = ${userId})
+      returning caminho as path`);
+    return row ? { ok: true, path: row.path } : MASTER_ONLY;
+  } catch (error) {
+    const limit = limitMessage(error);
+    if (limit) return { ok: false, error: `${limit} Tire a imagem de algum tipo antes.` };
+    throw error;
+  }
+}
+
+/** Libera a reserva de um caminho cujo arquivo foi apagado (ou nunca chegou): abre vaga no teto da mesa. */
+export async function releaseCreatureImagePath(tableId: string, path: string) {
+  await db.delete(creatureImageReservations).where(and(eq(creatureImageReservations.tableId, tableId), eq(creatureImageReservations.path, path)));
+}
 
 /**
  * Imagem do tipo de criatura na mesa (o arquivo já foi enviado ao Storage como o Mestre). Só o Mestre, só criatura do

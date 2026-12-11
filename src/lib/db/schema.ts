@@ -415,6 +415,31 @@ export const creatureImages = pgTable(
 ).enableRLS();
 
 /**
+ * Arquivos de imagem de criatura que o Mestre pode enviar ao Storage (migration 0043): o servidor reserva o caminho
+ * antes do envio, com teto por mesa (LIMITS.creatureImagesPerTable), e a policy do Storage só aceita um nome
+ * reservado. A reserva sai quando o arquivo é apagado. Sem ela, o Mestre enchia o bucket chamando o Storage direto.
+ * O Mestre lê as da própria mesa (a policy do Storage roda como ele); só o servidor grava.
+ */
+export const creatureImageReservations = pgTable(
+  "imagens_criaturas_reservas",
+  {
+    path: text("caminho").primaryKey(),
+    tableId: uuid("mesa_id").notNull().references(() => gameTables.id, { onDelete: "cascade" }),
+    createdAt: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("imagens_criaturas_reservas_mesa_idx").on(t.tableId),
+    // só dentro de <mesa>/criaturas/<uuid> da própria mesa: uma reserva nunca libera outra pasta do bucket
+    check("imagens_criaturas_reservas_caminho", sql`${t.path} ~ ('^' || ${t.tableId}::text || '/criaturas/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')`),
+    pgPolicy("imagens_criaturas_reservas_ler_mestre", {
+      for: "select",
+      to: "authenticated",
+      using: sql`exists (select 1 from public.mesas g where g.id = ${t.tableId} and g.dono_id = (select auth.uid()))`,
+    }),
+  ],
+).enableRLS();
+
+/**
  * Personagem ou criatura no mapa: a casa (`x`,`y`) onde está na cena. Um por personagem (ou instância de criatura)
  * por cena; exatamente um dos dois (CHECK). Nome e imagem vêm do personagem ou do Bestiário. Só o servidor lê
  * (sceneView, que confere quem é da mesa e esconde criatura oculta de quem não é o Mestre): sem policy, sem GRANT e

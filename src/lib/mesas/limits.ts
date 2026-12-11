@@ -7,6 +7,8 @@ export const LIMITS = {
   textItemsPerCharacter: 50,
   infosPerTable: 100,
   creaturesPerTable: 50,
+  /** Reservas de imagem de criatura (0043): um arquivo por tipo com imagem (17 no Bestiário) + folga para trocas. */
+  creatureImagesPerTable: 30,
 } as const;
 
 /** Mensagem do teto vinda do banco (erro TE001 das triggers da 0032), ou null se o erro é outro. */
