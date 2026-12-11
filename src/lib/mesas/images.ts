@@ -84,3 +84,16 @@ export function fitWithin(width: number, height: number, max: number) {
 }
 
 export const megabytes = (bytes: number) => `${Math.round((bytes / 1024 / 1024) * 10) / 10} MB`;
+
+/**
+ * O que há de errado com a imagem que chegou ao servidor (null se nada): tipo real, cabeçalho legível e maior lado do
+ * tipo. O navegador já reduz antes de enviar; isto é a trava para quem chama a ação direto (um PNG de poucos KB pode
+ * dizer 30000 × 30000 px e travar o navegador de quem abrir a ficha ou o mapa).
+ */
+export function imageProblem(b: Uint8Array, kind: ImageKind): string | null {
+  if (!sniffImageType(b)) return "Envie uma imagem PNG, JPEG ou WEBP.";
+  const size = imageSize(b);
+  if (!size) return "Não foi possível ler o tamanho da imagem.";
+  const max = IMAGE_KINDS[kind].maxSide;
+  return Math.max(size.width, size.height) > max ? `Imagem grande demais (máximo ${max} px no maior lado).` : null;
+}

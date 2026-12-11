@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IMAGE_KINDS, fitWithin, imageSize, sniffImageType, storagePath } from "./images";
+import { IMAGE_KINDS, fitWithin, imageProblem, imageSize, sniffImageType, storagePath } from "./images";
 
 const bytes = (...b: number[]) => new Uint8Array(b);
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
@@ -66,5 +66,33 @@ describe("largura e altura lidas do arquivo (tamanho do tabuleiro, no servidor)"
     expect(imageSize(new TextEncoder().encode("<svg width='10'></svg>"))).toBeNull();
     expect(imageSize(hex(chromePng).slice(0, 20))).toBeNull();
     expect(imageSize(hex("ff d8 ff e0 00 10"))).toBeNull();
+  });
+});
+
+describe("imagem recebida pelo servidor (imageProblem): tipo, cabeçalho legível e maior lado do tipo", () => {
+  // PNG só com o cabeçalho (assinatura + IHDR com largura e altura): é o que o servidor lê, sem decodificar.
+  const png = (w: number, h: number) => {
+    const b = new Uint8Array(33);
+    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, ...ascii("IHDR")]);
+    new DataView(b.buffer).setUint32(16, w);
+    new DataView(b.buffer).setUint32(20, h);
+    return b;
+  };
+
+  it("aceita até o maior lado de cada tipo (o navegador reduz para caber)", () => {
+    expect(imageProblem(png(512, 300), "character")).toBeNull();
+    expect(imageProblem(png(1600, 1600), "info")).toBeNull();
+    expect(imageProblem(png(2880, 1000), "background")).toBeNull();
+  });
+
+  it("recusa o que passa do maior lado: um PNG pequeno em bytes pode ter 30000 × 30000 px e travar quem abrir", () => {
+    expect(imageProblem(png(513, 10), "character")).toMatch(/512 px/);
+    expect(imageProblem(png(10, 30000), "info")).toMatch(/1600 px/);
+    expect(imageProblem(png(2881, 2881), "background")).toMatch(/2880 px/);
+  });
+
+  it("recusa o que não é PNG/JPEG/WebP e o cabeçalho que não dá para ler", () => {
+    expect(imageProblem(new TextEncoder().encode("<svg></svg>"), "character")).toMatch(/PNG, JPEG ou WEBP/);
+    expect(imageProblem(png(100, 100).slice(0, 20), "character")).toMatch(/tamanho/);
   });
 });

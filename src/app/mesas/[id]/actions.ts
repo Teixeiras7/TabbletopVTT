@@ -74,9 +74,7 @@ export async function uploadSceneBackgroundAction(
   const tableId = await masterSceneTable(parsedScene.data, user.id);
   if (!tableId) return { ok: false, message: "Só o Mestre troca o fundo." };
   const image = await readImage(formData.get("file"), "background");
-  if (!image.ok) return { ok: false, message: image.message };
-  // Cabeçalho ilegível: recusa antes de enviar (o caminho é fixo; enviar sobrescreveria o fundo atual).
-  if (!imageSize(image.bytes)) return { ok: false, message: "Não foi possível ler o tamanho da imagem." };
+  if (!image.ok) return { ok: false, message: image.message }; // inclui cabeçalho ilegível: nada sobrescreve o fundo atual
 
   // Caminho fixo por mesa: cada envio sobrescreve o anterior, nunca acumula ("um ou nenhum" fundo por cena).
   const supabase = await createSupabaseServerClient();

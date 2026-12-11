@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { IMAGE_KINDS, megabytes, sniffImageType, storagePath, type ImageKind, type ImageType } from "./images";
+import { IMAGE_KINDS, imageProblem, megabytes, sniffImageType, storagePath, type ImageKind, type ImageType } from "./images";
 
 // Envio e remoção de imagens no Storage, sempre como o próprio usuário: quem pode é decidido pelas policies de
 // storage.objects (migration 0025), não por este código. Aqui só se confere o arquivo e se organiza o caminho.
@@ -8,16 +8,16 @@ import { IMAGE_KINDS, megabytes, sniffImageType, storagePath, type ImageKind, ty
 type Image = { ok: true; bytes: Uint8Array; type: ImageType } | { ok: false; message: string };
 
 /**
- * Confere o que chegou do navegador: tamanho do tipo de imagem e o tipo REAL pelos primeiros bytes (o `type` do
- * arquivo é só o que o navegador disse). A tela já reduz antes de enviar; isto é a trava do servidor.
+ * Confere o que chegou do navegador: tamanho em bytes, tipo REAL pelos primeiros bytes (o `type` do arquivo é só o
+ * que o navegador disse) e maior lado do tipo, lido do cabeçalho. A tela já reduz antes de enviar; isto é a trava do servidor.
  */
 export async function readImage(file: unknown, kind: ImageKind): Promise<Image> {
   if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Escolha uma imagem." };
   const max = IMAGE_KINDS[kind].maxBytes;
   if (file.size > max) return { ok: false, message: `Imagem muito grande (máximo ${megabytes(max)} depois de reduzida).` };
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const type = sniffImageType(bytes);
-  return type ? { ok: true, bytes, type } : { ok: false, message: "Envie uma imagem PNG, JPEG ou WEBP." };
+  const problem = imageProblem(bytes, kind); // tipo real, cabeçalho legível e maior lado do tipo
+  return problem ? { ok: false, message: problem } : { ok: true, bytes, type: sniffImageType(bytes)! };
 }
 
 /**
