@@ -17,8 +17,9 @@ export const SHAPES: { id: MeasureShape; label: string; icon: LucideIcon }[] = [
 ];
 
 /**
- * Barra em coluna no canto de baixo à esquerda do mapa (Mestre e jogadores): mover, medir (submenu à direita), zoom
- * e enquadrar. Só os botões recebem clique; o resto do mapa continua livre. `onPin` aparece enquanto se mede a reta:
+ * Barra em coluna no alto, à esquerda do mapa (Mestre e jogadores): mover, medir (submenu à direita), zoom e
+ * enquadrar. A lista de turnos do combate fica logo à direita dela (combat-tracker, left-16), sem se cobrirem. Só os
+ * botões recebem clique; o resto do mapa continua livre. `onPin` aparece logo abaixo da barra enquanto se mede a reta:
  * no celular, um segundo dedo nele fixa o ponto da dobra (o equivalente ao botão direito).
  */
 export function MapToolbar({
@@ -60,7 +61,7 @@ export function MapToolbar({
   const CurrentIcon = current.icon;
 
   return (
-    <div role="toolbar" aria-orientation="vertical" aria-label="Ferramentas do mapa" className="absolute bottom-3 left-3 z-10 flex flex-col gap-0.5 rounded-lg border border-border bg-card/95 p-0.5 shadow-lg">
+    <div role="toolbar" aria-orientation="vertical" aria-label="Ferramentas do mapa" className="absolute top-3 left-3 z-20 flex flex-col gap-0.5 rounded-lg border border-border bg-card/95 p-0.5 shadow-lg">
       <ToolButton label="Mover o mapa" pressed={tool === "mover"} onClick={() => (setOpen(false), onMove())}>
         <Hand className="size-4" />
       </ToolButton>
@@ -100,14 +101,15 @@ export function MapToolbar({
         <Scan className="size-4" />
       </ToolButton>
       {onPin && (
-        // pointerdown, e não click: fixa na hora do toque, com o outro dedo ainda medindo
+        // pointerdown, e não click: fixa na hora do toque, com o outro dedo ainda medindo. Da largura da coluna (não invade a lista de turnos, que começa logo à direita da barra).
         <button
           type="button"
+          aria-label="Fixar ponto"
           onPointerDown={(e) => (e.preventDefault(), onPin())}
-          className="absolute bottom-0 left-full ml-2 flex h-11 items-center gap-1.5 rounded-lg border border-primary/40 bg-card px-3 text-sm font-medium whitespace-nowrap text-primary shadow-lg"
+          className="absolute top-full left-0 mt-2 flex w-full flex-col items-center justify-center gap-0.5 rounded-lg border border-primary/40 bg-card py-1.5 text-[10px] font-medium text-primary shadow-lg min-h-11"
         >
           <MapPin className="size-4" />
-          Fixar ponto
+          Fixar
         </button>
       )}
     </div>

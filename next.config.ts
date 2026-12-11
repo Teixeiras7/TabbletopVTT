@@ -15,7 +15,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // Só no `next dev`: a bolinha do Next sai do canto de baixo à esquerda, onde fica a barra do mapa.
+  // Só no `next dev`: a bolinha do Next fica embaixo à direita, longe da barra do mapa e da lista de turnos (alto à
+  // esquerda) e dos ícones da barra lateral (alto à direita).
   devIndicators: { position: "bottom-right" },
   experimental: {
     // Padrão do Next é 1 MB, o que barrava a imagem de fundo. 4,5 MB = 4 MB da

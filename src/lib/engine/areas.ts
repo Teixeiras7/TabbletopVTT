@@ -1,7 +1,8 @@
 // Gabaritos de área do livro (p. 207-208; modelos na p. 342; docs/regras-rajada-livro.md), em geometria pura. Hoje
 // só a régua do mapa usa (destaque visual); a fatia 5 usa as mesmas funções para acertar os alvos de verdade.
-// Unidades: casas (1 casa = 1″, p. 196). Toda base tem 1″ de diâmetro (plano-combate §2.1): o alvo conta se QUALQUER
-// parte da base cruza o gabarito, e encostar na borda já conta.
+// Unidades: casas (1 casa = 1″, p. 196). Toda base tem 1″ de diâmetro (plano-combate §2.1): o alvo conta se alguma
+// parte da base está DENTRO do gabarito (sobreposição de verdade). Só encostar na borda (tangência) NÃO conta: na mesa,
+// quem só roça a borda se livrou (decisão do usuário em 2026-12-10, substitui "encostar conta").
 
 export type Pt = { x: number; y: number };
 export type Circle = { kind: "circle"; center: Pt; diameter: number };
@@ -9,12 +10,15 @@ export type Circle = { kind: "circle"; center: Pt; diameter: number };
 export type Template = Pt[] | Circle;
 
 export const BASE_RADIUS = 0.5;
-/** Folga de arredondamento das contas com seno e cosseno (encostar na borda conta). */
-const EPS = 1e-9;
+/**
+ * Folga para o erro de ponto flutuante (seno, cosseno, raiz): a sobreposição precisa passar de 1e-6″ (um milionésimo
+ * de polegada) para contar. Assim a tangência exata nunca vira acerto por arredondamento.
+ */
+const OVERLAP_TOLERANCE = 1e-6;
 
-/** Explosão / ADE: a base conta se a distância entre os centros é no máximo o raio do círculo + o da base. */
+/** Explosão / ADE: a base conta se a distância entre os centros é MENOR que o raio do círculo + o da base. */
 export const baseInCircle = (base: Pt, center: Pt, diameter: number, r = BASE_RADIUS) =>
-  Math.hypot(base.x - center.x, base.y - center.y) <= diameter / 2 + r + EPS;
+  Math.hypot(base.x - center.x, base.y - center.y) < diameter / 2 + r - OVERLAP_TOLERANCE;
 
 /**
  * Raio (ADE) contado em casas: do centro da base até o cursor, menos a borda da base (0,5), em degraus de 0,5 casa;
@@ -108,14 +112,14 @@ function distToSegment(p: Pt, a: Pt, b: Pt) {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
-/** Base contra polígono convexo: centro dentro, ou a borda da base a até `r` de algum lado. */
+/** Base contra polígono convexo: centro dentro, ou algum lado a MENOS de `r` do centro (a base cruza a borda). */
 export function baseInShape(base: Pt, shape: Pt[], r = BASE_RADIUS) {
   let sign = 0;
   let inside = true;
   for (let i = 0; i < shape.length; i++) {
     const a = shape[i]!;
     const b = shape[(i + 1) % shape.length]!;
-    if (distToSegment(base, a, b) <= r + EPS) return true;
+    if (distToSegment(base, a, b) < r - OVERLAP_TOLERANCE) return true;
     const cross = (b.x - a.x) * (base.y - a.y) - (b.y - a.y) * (base.x - a.x);
     if (cross !== 0) {
       if (sign === 0) sign = Math.sign(cross);

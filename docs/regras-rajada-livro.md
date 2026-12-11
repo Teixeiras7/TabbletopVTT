@@ -18,9 +18,9 @@ Conferido direto no PDF. Substitui a "regra da casa" do cone de 30°, que estava
 - Cada personagem atingido sofre um acerto direto, com uma jogada de dano contra cada um.
 
 ## Para o VTT
-- Geometria: o trapézio parte da borda da base do atacante, na direção do alvo primário, com comprimento 6/8/10″ e largura de 0,4″ + 0,14″ por polegada. Um alvo conta se QUALQUER parte da base dele (círculo de 1 casa de diâmetro) cruzar o trapézio, e não só o centro.
+- Geometria: o trapézio parte da borda da base do atacante, na direção do alvo primário, com comprimento 6/8/10″ e largura de 0,4″ + 0,14″ por polegada. Um alvo conta se alguma parte da base dele (círculo de 1 casa de diâmetro) estiver DENTRO do trapézio, e não só o centro; só encostar na borda não conta (regra de atingido, abaixo).
 - A ponta toca a borda da base do atacante, então o comprimento é medido a partir da borda.
-- Teste puro: círculo × trapézio, incluindo base só tocando a borda e alvo atrás de parede.
+- Teste puro: círculo × trapézio, incluindo base só tocando a borda (não atingida) e alvo atrás de parede (fatia 5).
 
 ## Cilindro (modelo de muro da p. 342) — medido, a confirmar
 - **Referência:** 4″ × 0,75″. O texto do livro não dá a medida; foi medido no desenho da p. 342. Na mesma página, os círculos de explosão medem exatamente 3″, 4″ e 5″ (216, 288 e 360 pt: a página está em tamanho real, 1″ = 72 pt). O modelo mede 3,97″ × 0,77″ com a borda, arredondado para 4″ × 0,75″.
@@ -35,4 +35,5 @@ Conferido direto no PDF. Substitui a "regra da casa" do cone de 30°, que estava
   - **raio** (ADE) com o centro no meio da casa; tamanho = 2 × (distância do cursor à borda da base, em degraus de 0,5 casa) + 1, sempre inteiro;
   - **cilindro** (acima);
   - **muro** livre: retângulo alinhado ao grid, canto a canto, medidas inteiras (não é o modelo do livro);
-  - a base conta se qualquer parte dela (raio de 0,5″) cruza o gabarito, e encostar na borda já conta. Por isso um raio de 3″ centrado numa base pega as 8 vizinhas, inclusive as da diagonal (a borda delas fica a 0,91″ do centro, dentro do raio de 1,5″).
+  - **regra de atingido** (decisão do usuário em 2026-12-10, substitui a anterior "encostar conta"): a base é atingida só se alguma parte dela estiver DENTRO do gabarito, com sobreposição de verdade. Só encostar na borda (tangência) NÃO conta: na mesa, quem só roça a borda se livrou. Vale para as 4 formas (raio, cone, muro e cilindro). Para o erro de ponto flutuante, a sobreposição precisa passar de 1e-6″ (`OVERLAP_TOLERANCE`), então a tangência exata nunca vira acerto por arredondamento;
+  - por isso um raio de 3″ centrado numa base pega as 8 vizinhas, inclusive as da diagonal (a borda delas fica a 0,91″ do centro, dentro do raio de 1,5″), mas não a base a 2 casas em linha reta, que só encosta (a borda dela fica a exatos 1,5″). O raio de 5″ pega essa base.

@@ -17,6 +17,7 @@ import {
 } from "./areas";
 
 // Unidades: casas (1 casa = 1″, p. 196); toda base tem 1″ de diâmetro (raio 0,5″, plano-combate §2.1).
+// Atingido = parte da base DENTRO do gabarito (sobreposição de verdade); só encostar na borda NÃO conta.
 const DIRS = [0, 45, 90, 135, 180, 225, 270, 315].map((d) => (d * Math.PI) / 180);
 const O = { x: 10.5, y: 10.5 }; // meio de uma casa
 /** Ponto no referencial do gabarito (x ao longo do eixo, y para o lado) girado pelo ângulo, a partir da origem O. */
@@ -43,18 +44,20 @@ describe("raio (ADE), contado em casas a partir da borda da base", () => {
     }
   });
 
-  it.each([3, 4, 5])("ADE %i″: base só encostando na borda conta; 0,1″ para dentro conta; 0,1″ para fora não", (d) => {
+  it.each([3, 4, 5])("ADE %i″: base só encostando na borda NÃO conta; 0,1″ para dentro conta; 0,1″ para fora não", (d) => {
     for (const a of DIRS) {
-      expect(baseInCircle(local(a, d / 2 + 0.5, 0), O, d)).toBe(true);
+      expect(baseInCircle(local(a, d / 2 + 0.5, 0), O, d)).toBe(false);
       expect(baseInCircle(local(a, d / 2 + 0.4, 0), O, d)).toBe(true);
       expect(baseInCircle(local(a, d / 2 + 0.6, 0), O, d)).toBe(false);
     }
   });
 
-  it("3″ pega as 8 vizinhas (a da diagonal tem parte da base dentro: p. 207) e não a casa (2, 1); 5″ pega a (2, 1)", () => {
-    const around = [token("diagonal", 1, 1), token("lado", 1, 0), token("2x1", 2, 1)];
+  it("3″ pega as 8 vizinhas (a da diagonal tem parte da base dentro) e não a base a 2 casas em linha reta (só encosta); 5″ pega", () => {
+    const around = [token("diagonal", 1, 1), token("lado", 1, 0), token("reta2", 2, 0), token("2x1", 2, 1)];
+    const neighbors = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].filter((dy) => dx || dy).map((dy) => token(`${dx},${dy}`, dx, dy)));
+    expect(tokensHit({ kind: "circle", center: O, diameter: 3 }, neighbors)).toHaveLength(8);
     expect(tokensHit({ kind: "circle", center: O, diameter: 3 }, around)).toEqual(["diagonal", "lado"]);
-    expect(tokensHit({ kind: "circle", center: O, diameter: 5 }, around)).toEqual(["diagonal", "lado", "2x1"]);
+    expect(tokensHit({ kind: "circle", center: O, diameter: 5 }, around)).toEqual(["diagonal", "lado", "reta2", "2x1"]);
   });
 });
 
@@ -84,20 +87,21 @@ describe("cone (rajada, p. 207-208 e modelo da p. 342)", () => {
     expect(coneTo(O, local(0, 0.55, 0), true)).toBeNull(); // ainda sem direção
   });
 
-  it.each([6, 8, 10])("RJ %i: lado, fim e ponta, encostando, 0,1″ dentro e fora, nas 8 direções", (len) => {
+  it.each([6, 8, 10])("RJ %i: lado, fim e ponta: encostando não conta, 0,1″ dentro conta, 0,1″ fora não, nas 8 direções", (len) => {
     for (const a of DIRS) {
       const shape = sprayShape(O, a, len);
       const side = sprayWidth(len / 2) / 2; // meia largura no meio do gabarito
       // a borda comprida é inclinada: a distância até ela é medida na perpendicular, então andamos pela normal
       const tilt = Math.atan(0.07);
       const atSide = (gap: number) => local(a, len / 2 - gap * Math.sin(tilt), side + gap * Math.cos(tilt));
-      expect(baseInShape(atSide(0.5), shape)).toBe(true);
+      expect(baseInShape(atSide(0.5), shape)).toBe(false);
       expect(baseInShape(atSide(0.4), shape)).toBe(true);
       expect(baseInShape(atSide(0.6), shape)).toBe(false);
-      expect(baseInShape(local(a, len + 0.5, 0), shape)).toBe(true); // fim
+      expect(baseInShape(local(a, len + 0.5, 0), shape)).toBe(false); // fim
       expect(baseInShape(local(a, len + 0.4, 0), shape)).toBe(true);
       expect(baseInShape(local(a, len + 0.6, 0), shape)).toBe(false);
-      expect(baseInShape(local(a, -0.5, 0), shape)).toBe(true); // ponta
+      expect(baseInShape(local(a, -0.5, 0), shape)).toBe(false); // ponta
+      expect(baseInShape(local(a, -0.4, 0), shape)).toBe(true);
       expect(baseInShape(local(a, -0.6, 0), shape)).toBe(false);
       expect(baseInShape(local(a, -3, 0), shape)).toBe(false); // atrás de quem dispara
       expect(baseInShape(local(a, len / 2, 0), shape)).toBe(true); // no eixo
@@ -113,19 +117,20 @@ describe("cone (rajada, p. 207-208 e modelo da p. 342)", () => {
 });
 
 describe("cilindro (largura fixa de 0,75″; o modelo da p. 342 tem 4″, a confirmar)", () => {
-  it("começa no ponto de pressão e estica até o cursor: só o comprimento cresce; 8 direções", () => {
+  it("começa no ponto de pressão e estica até o cursor: só o comprimento cresce; encostar não conta; 8 direções", () => {
     for (const a of DIRS) {
       for (const len of [1.5, 4, 6.3]) {
         const { shape, length } = cylinderTo(O, local(a, len, 0));
         expect(length).toBeCloseTo(len);
         const w = CYLINDER_WIDTH / 2;
-        expect(baseInShape(local(a, len / 2, w + 0.5), shape)).toBe(true); // lado comprido
+        expect(baseInShape(local(a, len / 2, w + 0.5), shape)).toBe(false); // lado comprido, encostando
         expect(baseInShape(local(a, len / 2, -w - 0.4), shape)).toBe(true);
         expect(baseInShape(local(a, len / 2, w + 0.6), shape)).toBe(false);
-        expect(baseInShape(local(a, len + 0.5, 0), shape)).toBe(true); // ponta do cursor
+        expect(baseInShape(local(a, len + 0.5, 0), shape)).toBe(false); // ponta do cursor, encostando
         expect(baseInShape(local(a, len + 0.4, 0), shape)).toBe(true);
         expect(baseInShape(local(a, len + 0.6, 0), shape)).toBe(false);
-        expect(baseInShape(local(a, -0.5, 0), shape)).toBe(true); // ponta da pressão
+        expect(baseInShape(local(a, -0.5, 0), shape)).toBe(false); // ponta da pressão, encostando
+        expect(baseInShape(local(a, -0.4, 0), shape)).toBe(true);
         expect(baseInShape(local(a, -0.6, 0), shape)).toBe(false);
         expect(baseInShape(O, shape)).toBe(true); // a base onde apertou
       }
@@ -153,18 +158,28 @@ describe("muro (retângulo livre, canto a canto, alinhado ao grid)", () => {
     expect(wallRect({ x: 3.2, y: 3.2 }, { x: 3.8, y: 3.7 })).toMatchObject({ length: 1, width: 1 });
   });
 
-  it("base encostando em cada lado conta; 0,1″ dentro conta; 0,1″ fora não", () => {
+  it("base encostando em cada lado NÃO conta; 0,1″ dentro conta; 0,1″ fora não", () => {
     const { shape } = wallRect({ x: 2, y: 4 }, { x: 4.5, y: 5.5 }); // x 2..5, y 4..6
-    for (const [out, inside, outside] of [
+    for (const [touching, inside, outside] of [
       [{ x: 1.5, y: 5 }, { x: 1.6, y: 5 }, { x: 1.4, y: 5 }], // esquerda
       [{ x: 5.5, y: 5 }, { x: 5.4, y: 5 }, { x: 5.6, y: 5 }], // direita
       [{ x: 3, y: 3.5 }, { x: 3, y: 3.6 }, { x: 3, y: 3.4 }], // cima
       [{ x: 3, y: 6.5 }, { x: 3, y: 6.4 }, { x: 3, y: 6.6 }], // baixo
     ] as const) {
-      expect(baseInShape(out, shape)).toBe(true);
+      expect(baseInShape(touching, shape)).toBe(false);
       expect(baseInShape(inside, shape)).toBe(true);
       expect(baseInShape(outside, shape)).toBe(false);
     }
+  });
+});
+
+describe("tolerância da sobreposição (1e-6″, só para o erro de ponto flutuante)", () => {
+  it("sobreposição de 1e-7″ não conta; de 1e-3″ conta (círculo e polígono)", () => {
+    expect(baseInCircle({ x: O.x + 2 - 1e-7, y: O.y }, O, 3)).toBe(false);
+    expect(baseInCircle({ x: O.x + 2 - 1e-3, y: O.y }, O, 3)).toBe(true);
+    const { shape } = wallRect({ x: 2, y: 4 }, { x: 2.5, y: 4.5 }); // x 2..3
+    expect(baseInShape({ x: 1.5 + 1e-7, y: 4.5 }, shape)).toBe(false);
+    expect(baseInShape({ x: 1.5 + 1e-3, y: 4.5 }, shape)).toBe(true);
   });
 });
 

@@ -67,7 +67,7 @@ export function CombatTracker({
   return (
     <section
       aria-label="Combate"
-      className="absolute top-3 left-3 z-10 w-60 rounded-lg border border-border bg-card/95 shadow-xl backdrop-blur-sm"
+      className="absolute top-3 left-16 z-10 w-60 max-w-[calc(100%-5rem)] pointer-coarse:left-[4.25rem] rounded-lg border border-border bg-card/95 shadow-xl backdrop-blur-sm"
     >
       <header className={cn("flex items-center justify-between gap-2 px-3 py-2", !collapsed && "border-b border-border")}>
         <button
