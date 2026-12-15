@@ -1,6 +1,6 @@
 # Plano — extensão do combate
 
-Aprovado pelo usuário em 2026-12-05. **Situação (2026-12-14):** fatias 1a e 1b prontas (1b inclui iniciativa por criatura e emboscada); auditoria e correções antes da fatia 2 feitas (commits b6a83b9 a 0044, `docs/progresso.md`); a fatia 2 não começou. Regra geral: **o que o livro diz prevalece**; quando o livro não escreve, a decisão é do Mestre (usuário) e fica marcada como **regra da casa**; leitura duvidosa fica como **leitura literal, a confirmar**, sem travar o trabalho.
+Aprovado pelo usuário em 2026-12-05. **Situação (2026-12-15):** fatias 1a e 1b prontas; fatia 1c (equipamento, §2.11) em andamento (1b inclui iniciativa por criatura e emboscada); auditoria e correções antes da fatia 2 feitas (commits b6a83b9 a 0044, `docs/progresso.md`); a fatia 2 não começou. Regra geral: **o que o livro diz prevalece**; quando o livro não escreve, a decisão é do Mestre (usuário) e fica marcada como **regra da casa**; leitura duvidosa fica como **leitura literal, a confirmar**, sem travar o trabalho.
 
 O Rubrum20 (`docs/rubrum20-combate.md`) é só referência de interface e de fluxo. Nenhuma regra, número ou nome do Tormenta20 entra.
 
@@ -167,7 +167,7 @@ A criatura usa o mesmo fluxo da ficha de personagem.
    - As ações da **ficha** servem fora de combate. Gastar ação pela ficha em combate é **provisório até a fatia 4**, quando os cartões passam a gastar pelo servidor.
 2. **ECC em todo pedido** e o relatório diz quais agentes e skills foram usados (`CLAUDE.md` §24).
 3. **Lado** (aliado, inimigo, neutro) guardado na ficha (personagem e instância de criatura); **só o Mestre altera**. Bônus como Gangue e Linha Defensiva contam só aliados (do mesmo lado), e o "+2 se o aliado também tem" só conta aliados com a habilidade (§2.9). Fatia 4.
-4. **Equipar itens na ficha** (aba Equipamentos): item possuído x equipado (`CLAUDE.md` §14); armas e armadura equipadas aparecem na aba Combate (ataque, dano, ARM). Fatia 4.
+4. **Equipar itens na ficha** (aba Equipamentos): item possuído x equipado (`CLAUDE.md` §14); armas e armadura equipadas aparecem na aba Combate (ataque, dano, ARM). **Passou para a fatia 1c** (antes da 2, porque o movimento usa a VEL com a armadura): ver §2.11.
 5. **Perícias sociais e de dois atributos**: o atributo é escolhido ao rolar. Pelo livro: nas sociais (Comandar, Enganar, Etiqueta, Intimidar, Negociação, Oratória, Seduzir, Subornar, Lidar com Animais) o Mestre escolhe o atributo conforme a abordagem (pp. 165, 169), então a tela oferece a escolha e o Mestre pode corrigir; nas de dois atributos (Falsificar: AGI ou INT, p. 176; Marinhagem: INT ou FOR) o livro manda usar **o menor**, e a tela já sugere esse (`docs/regras/03-pericias-conexoes.md`). Fatia 4 (rolagem de perícias).
 6. **Medir x áreas de regra**: a régua do Medir é livre e privada; magias e habilidades usam a área fixa da ficha (fatia 5, abaixo).
 7. **Commits** no nome do usuário, sem `Co-Authored-By` nem atribuição ao Claude (`CLAUDE.md` §24).
@@ -175,6 +175,18 @@ A criatura usa o mesmo fluxo da ficha de personagem.
    - segurando o token com o botão esquerdo, o clique do direito mostra a régua reta junto do movimento (como a dobra do Medir);
    - soltar o token na mesma casa não conta como mover;
    - a aba Mestre ganha o botão **"Resetar ações"**, que escolhe um jogador ou uma criatura e devolve as ações gastas do turno.
+
+### 2.11 Equipamento (fatia 1c, aprovado em 2026-12-15)
+Livro: ações rápidas e recarga (p. 201), armaduras (pp. 245-246), armas (pp. 247-263), acessórios (pp. 264-265), ficha (p. 343), ACO/ADI (p. 104).
+- **Catálogo:** `equipment.json` ganha `stats` só com números e marcas (sem texto do livro): `armor {vel, def, arm}`; `weapon[]` por modo (perícia, modificador e POD por empunhadura, mãos, FOR mínima, Alcance, alcance em polegadas, ADE, rajada, munição com capacidade, recarga e disco/pente); `shield`, `grenade`, `drawFree`, `gear` (aljava, bandoleiras, cinto para arma, coldre de pulso com `fits`), `noArmor` e pacotes de munição (`types`, `rounds`). Teste falha se faltar número.
+- **Estado:** coluna nova `personagens.equipamento` (jsonb, só o servidor grava): `{ armor, items: [{ key, hand?, loaded? }], loose }`, um registro por cópia física (duas pistolas = dois registros). A engine corta na leitura o que saiu do inventário (venda, quantidade); a Loja não muda. Item de texto não é equipável.
+- **Regras da engine:** uma armadura só (regra da casa); mãos ≤ 2 (duas mãos ocupam as duas, escudo uma); FOR mínima recusa; avental de alquimista sem armadura. `ARM = FIS + armadura`; escudo na mão aparece à parte ("ARM de frente", +1 por nível de Escudo, p. 248), aplicado automaticamente só com os ataques (fatia 4). ACO = MAE + perícia + mod.; ADI = DES + perícia + mod. (arremesso: MAE).
+- **VEL da armadura (leitura literal, a confirmar):** a armadura muda o atributo VEL, então DEF e Iniciativa acompanham. Fica numa função só, fácil de trocar. Suportar Carga reduz as penalidades de VEL e DEF de **qualquer** armadura em 1 (texto literal, p. 164).
+- **Custos (só em combate; fora de combate tudo é livre, mas valida mãos e FOR):** sacar/guardar = ação rápida (p. 201); recarregar = pegar munição (rápida) + recarregar (rápida), ou uma rápida com aljava/bandoleira de munição; besta = completa; disco/pente: trocar = rápida, cada cilindro = rápida. Sem ação: granada com bandoleira de granadeiro, lâmina retrátil, coldre de pulso (adaga, pistola de negociação, faca de arremesso), trocar de pistola com cinto para arma (sacar 2 pistolas numa rápida). Saque Rápido e Recarga Rápida usam a reserva que já existe. O cartão mostra o motivo ("Sacar granada · 0 ações (bandoleira)").
+- **Decisões do usuário:** vestir/tirar armadura em combate só o Mestre (jogador só fora de combate); armadura sob medida/personalizada "de outro personagem" fica como texto; limite de 6 granadas da bandoleira como texto (rever na fatia 4); arma inicial começa carregada (regra da casa); duas munições compatíveis: o jogador escolhe, automático quando só houver uma; soltar no chão fica para a fatia 6.
+- **Permissões:** dono ou Mestre (`canManage`); em combate, sacar/guardar/recarregar só na vez do personagem (o Mestre sempre); gasto de ação e equipamento (e inventário, ao abrir pacote) numa gravação condicional só.
+- **Criaturas:** o bloco do Bestiário já traz a armadura; a engine não soma equipamento a criaturas. Personagens do Mestre usam o mesmo fluxo dos jogadores.
+- **Revisores:** banco (migration da coluna) e segurança (`equipItem`: dono ou Mestre, fora da vez, concorrência). Para ao fim da interface para o teste à mão do usuário; push só com autorização.
 
 ## 3. Arquitetura: visão e tempo real
 
@@ -256,7 +268,7 @@ Totais por aspecto lidos das figuras (pp. 330, 331, 332, 335). A divisão entre 
 
 ## 7. Fatias
 
-Ordem: **1a → 1b → 2 → 3 → 4 → 5 → 6 → 7**. As correções do Mestre entram em cada fatia; toda correção gera registro no chat e só o servidor confere que é o Mestre.
+Ordem: **1a → 1b → 1c → 2 → 3 → 4 → 5 → 6 → 7**. As correções do Mestre entram em cada fatia; toda correção gera registro no chat e só o servidor confere que é o Mestre.
 
 **1a — Segurança e infraestrutura** (nada novo visível).
 `cenas.versao`, `sceneView`, cliente com descarte de resposta velha e busca ao reconectar; tabela `combates` (migração de `cenas.combate`, campo `surpresa`); `tokens` fora do Realtime e sem SELECT direto; aviso das fichas só quando rodada/vez mudam.
@@ -265,6 +277,10 @@ Testes: jogador não lê `tokens` nem `combates` pela REST; `tokens` fora da pub
 **1b — Bestiário, instâncias, aba Mestre e emboscada.**
 Catálogo das 17 criaturas; instâncias; adicionar ao mapa, ocultar/revelar, ficha completa, ajustar PV/marcas, ajustar ordem de iniciativa; iniciativa por criatura; modo emboscada (§2.5).
 Testes: instâncias independentes; oculta não aparece ao jogador; vez de criatura oculta não aparece; só o Mestre cria/revela/ajusta; teto por mesa; rodada surpresa (só o emboscador joga, +2, "Detectados" rola todos); iniciativa de criatura fora do chat.
+
+**1c — Equipamento** (§2.11).
+Números no catálogo (feito em 2026-12-15, commit 3e976bb); engine (validação, derivados, linha da arma, custos); coluna `equipamento`; ação `equipItem`; abas Equipamentos e Combate.
+Testes: armaduras pelo livro; Suportar Carga; uma armadura; mãos; FOR mínima; cópias além da quantidade cortadas na leitura; escudo só de frente e na mão; ACO/ADI/P+F; custos com e sem acessório; munição (soltas antes de abrir pacote); criatura sem equipamento; banco: dono/Mestre, fora da vez, gasto de ação junto, cliques simultâneos, sem escrita direta pela REST.
 
 **2 — Direção e VEL.**
 Giro livre gravado ao soltar, aviso de Mirar; em combate, avanço até VEL e corrida até 2 × VEL (distância euclidiana); não passar sobre a base de outro, atravessar aliado só terminando além (p. 199); casa ocupada por oculta recusada com a mensagem genérica; alcance em 2 camadas (avanço / corrida). Mestre: mover ou girar qualquer token, devolver movimento.
@@ -333,3 +349,4 @@ Testes: casas atingidas pela rajada 6/8/10″ (trapézio) e pela ADE 3/4/5″; R
 32. Em combate, só o Mestre põe ou tira token e devolve ação gasta; o jogador move o próprio token (livre até a fatia 2) e só acrescenta gasto. Feito.
 33. Movimento pela frente da base (p. 199): a Reta centro a centro serve para o movimento.
 34. Cartões de ação embaixo do mapa (fatia 4), ações da ficha fora de combate, lado na ficha (só o Mestre), equipar itens, perícias com escolha de atributo (o livro manda o menor nas de dois atributos), régua livre x área fixa, e os três pedidos da fatia 2 (§2.10).
+35. Equipamento antes da fatia 2 (fatia 1c, §2.11): VEL da armadura pela leitura literal (DEF e INIC acompanham, a confirmar); Suportar Carga em qualquer armadura; armadura em combate só o Mestre; sob medida de outro e limite de 6 granadas como texto; arma inicial carregada; jogador escolhe a munição quando houver mais de uma; cinto para arma, coldre de pulso e lâmina retrátil entram; soltar no chão na fatia 6.

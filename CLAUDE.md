@@ -605,6 +605,10 @@ Cada commit passa em tipos, lint, testes de unidade, testes de banco (3 rodadas 
 
 Migration que mexe em permissão ou policy: testar antes numa transação com ROLLBACK, guardar o SQL de reversão em `drizzle/reversao/` antes de aplicar e passar os revisores de banco e de segurança. Se algo falhar, parar e mostrar o erro em português simples, sem improvisar outro caminho.
 
+Ação de servidor nova que muda o estado do jogo passa pelo revisor de segurança (quem pode: dono ou Mestre; fora da vez; concorrência), além do revisor de banco quando houver migration.
+
+Etapa com interface nova para ao fim da interface para o teste à mão do usuário, com a lista do que testar. Números lançados no catálogo a partir do livro são mostrados ao usuário numa tabela com a página, para conferência, antes de seguir.
+
 Commits no nome do usuário, sem `Co-Authored-By` e sem nenhuma atribuição ao Claude. Push só quando o usuário mandar, nunca com force. `git add` por arquivo.
 
 <!-- BEGIN:nextjs-agent-rules -->
