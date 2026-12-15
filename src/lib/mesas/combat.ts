@@ -77,10 +77,10 @@ async function entrants(people: Awaited<ReturnType<typeof charactersOnMap>>, cre
  * Cartão de iniciativa no chat: total grande, nome embaixo; o detalhe dos dados aparece ao passar o mouse. Só de
  * personagem: a iniciativa de criatura nunca vai ao chat (revelaria uma oculta).
  */
-const initiativeCards = (list: Initiative[]) =>
+const initiativeCards = (list: Initiative[], who: Entrant[]) =>
   list
     .filter((i) => i.tipo === "personagem")
-    .map((i) => ({ title: "Iniciativa", total: i.total, label: i.name, detail: `2d6 (${i.rolls.join(" + ")}) + ${i.bonus} = ${i.total}`, dice: i.rolls }));
+    .map((i) => ({ title: "Iniciativa", total: i.total, label: who.find((e) => entryKey(e) === entryKey(i))!.name, detail: `2d6 (${i.rolls.join(" + ")}) + ${i.bonus} = ${i.total}`, dice: i.rolls }));
 
 const json = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
 
@@ -145,10 +145,11 @@ export async function startCombat(sceneId: string, userId: string, ambush?: Ambu
   if (people.length + creatures.length === 0) {
     return { ok: false, error: ambush ? "Coloque no mapa quem vai emboscar antes de iniciar." : "Coloque personagens ou criaturas no mapa antes de iniciar." };
   }
-  const order = rollInitiative(await entrants(people, creatures));
+  const who = await entrants(people, creatures);
+  const order = rollInitiative(who);
   const state: CombatState = { round: 1, turn: 0, order, ...(ambush && { surprise: { side: ambush } }) };
   if (!(await saveTurn(sceneId, null, state))) return { ok: false, error: "O combate já começou." }; // só um início vale
-  await announce(scene.tableId, userId, initiativeCards(order));
+  await announce(scene.tableId, userId, initiativeCards(order, who));
   return { ok: true };
 }
 
@@ -174,12 +175,12 @@ export async function endTurn(sceneId: string, userId: string, seen: SeenTurn): 
   const newPeople = side === "criaturas" ? [] : map.people.filter((f) => !inOrder.has(`personagem:${f.id}`));
   const newCreatures = side === "personagens" ? [] : map.creatures.filter((c) => !inOrder.has(`criatura:${c.id}`));
   // Vira a rodada pela ordem de AGORA (quem saiu do mapa não conta): só então quem chegou no meio rola e entra.
-  const joining =
-    (newPeople.length || newCreatures.length) && endsRound(scene.combat, map.keys) ? rollInitiative(await entrants(newPeople, newCreatures)) : [];
+  const who = (newPeople.length || newCreatures.length) && endsRound(scene.combat, map.keys) ? await entrants(newPeople, newCreatures) : [];
+  const joining = rollInitiative(who);
   const next = nextTurn(scene.combat, map.keys, joining);
   if (next.order.length === 0) return (await save(sceneId, scene.combat, null)) ? { ok: true } : CHANGED;
   if (!(await saveTurn(sceneId, scene.combat, next))) return CHANGED;
-  await announce(scene.tableId, userId, initiativeCards(joining));
+  await announce(scene.tableId, userId, initiativeCards(joining, who));
   return { ok: true };
 }
 
@@ -215,10 +216,11 @@ export async function detected(sceneId: string, userId: string, seen: SeenTurn):
   if (!scene || scene.ownerId !== userId) return { ok: false, error: "Só o Mestre decide quando a emboscada é detectada." };
   if (!scene.combat?.surprise) return { ok: false, error: "Não há rodada surpresa." };
   if (!isSeenTurn(scene.combat, seen)) return CHANGED;
-  const order = rollInitiative(await entrants(map.people, map.creatures));
+  const who = await entrants(map.people, map.creatures);
+  const order = rollInitiative(who);
   if (order.length === 0) return (await save(sceneId, scene.combat, null)) ? { ok: true } : CHANGED;
   if (!(await saveTurn(sceneId, scene.combat, { round: 1, turn: 0, order }))) return CHANGED;
-  await announce(scene.tableId, userId, initiativeCards(order));
+  await announce(scene.tableId, userId, initiativeCards(order, who));
   return { ok: true };
 }
 

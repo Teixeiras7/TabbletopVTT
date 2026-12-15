@@ -9,6 +9,7 @@ import { getCreatures } from "@/lib/catalog/db";
 import { entryKey, seenTurn, type CombatState, type Initiative } from "@/lib/engine/combat";
 import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
 import { TAG, caster, details } from "@/test/fixtures";
+import { updateCharacterDetails } from "./characters";
 import { createTestUser, deleteTestUsers } from "@/test/users";
 import { createTable } from "./queries";
 import { addCreatures, setCreatureHidden } from "./creatures";
@@ -30,7 +31,7 @@ afterAll(async () => {
 });
 
 /** Mesa nova com o jogador, um personagem dele no mapa e as criaturas pedidas no mapa (ocultas). */
-async function arena(...slugs: string[]) {
+async function arenaFor(master: string, ...slugs: string[]) {
   const tableId = (await createTable(master, { name: `${TAG} combate criaturas`, description: null })).id;
   await db.insert(gameTableMembers).values({ tableId, userId: player });
   const sceneId = (await db.select({ id: scenes.id }).from(scenes).where(eq(scenes.tableId, tableId)))[0]!.id;
@@ -45,10 +46,12 @@ async function arena(...slugs: string[]) {
   }
   return { tableId, sceneId, character: ch!.id, ids };
 }
+const arena = (...slugs: string[]) => arenaFor(master, ...slugs);
 const combat = async (sceneId: string) => (await db.select({ c: combats.state }).from(combats).where(eq(combats.sceneId, sceneId)))[0]?.c ?? null;
 /** Grava um combate exato (para começar numa vez conhecida). */
 const setCombat = (sceneId: string, state: CombatState) => db.update(combats).set({ state }).where(eq(combats.sceneId, sceneId));
-const entry = (tipo: Initiative["tipo"], id: string, total: number, name = id): Initiative => ({ tipo, id, name, rolls: [1, 1], bonus: 0, total });
+/** Entrada como os combates antigos gravavam, com o nome copiado (a visão deve ignorar esse nome). */
+const entry = (tipo: Initiative["tipo"], id: string, total: number, name = id): Initiative => ({ tipo, id, name, rolls: [1, 1], bonus: 0, total }) as Initiative;
 const instanceState = async (id: string) => (await db.select({ s: creatureInstances.state }).from(creatureInstances).where(eq(creatureInstances.id, id)))[0]!.s;
 
 describe("iniciar: personagens e criaturas na mesma ordem", () => {
@@ -59,7 +62,9 @@ describe("iniciar: personagens e criaturas na mesma ordem", () => {
     expect(state.order.map(entryKey).sort()).toEqual([`personagem:${character}`, `criatura:${ids[0]}`, `criatura:${ids[1]}`].sort());
     const catalog = await getCreatures();
     const thrullg = state.order.find((e) => e.id === ids[0])!;
-    expect(thrullg).toMatchObject({ tipo: "criatura", name: "Thrullg #1", bonus: catalog.get("thrullg")!.stats.INIC });
+    expect(thrullg).toMatchObject({ tipo: "criatura", bonus: catalog.get("thrullg")!.stats.INIC });
+    expect(thrullg).not.toHaveProperty("name"); // o nome não é copiado para o combate
+    expect((await sceneView(sceneId, master))!.combat!.order.find((e) => e.id === ids[0])!.name).toBe("Thrullg #1");
     expect(thrullg.total).toBe(thrullg.rolls[0]! + thrullg.rolls[1]! + thrullg.bonus);
 
     const cards = await db.select({ content: chatMessages.content, roll: chatMessages.roll }).from(chatMessages).where(eq(chatMessages.tableId, tableId));
@@ -212,5 +217,44 @@ describe("migration 0041: combate antigo (characterId) lido no formato novo", ()
   it("a coluna não guarda mais characterId", async () => {
     const [row] = await db.execute<{ n: number }>(sql`select count(*)::int n from combates where estado::text like '%characterId%'`);
     expect(row!.n).toBe(0);
+  });
+});
+
+describe("nome na lista de iniciativa: o atual, lido pelo id", () => {
+  let boss = ""; // Mestre próprio: o teto de 10 mesas por usuário
+  beforeAll(async () => {
+    boss = await createTestUser(`${TAG} Mestre nomes`);
+  });
+  const rename = async (id: string, by: string, name: string) => expect(await updateCharacterDetails(id, by, { ...details, name })).toMatchObject({ ok: true });
+  const names = async (sceneId: string, userId: string) => (await sceneView(sceneId, userId))!.combat!.order.map((e) => e.name);
+
+  it("renomear em combate muda o nome na lista do Mestre e do jogador; o cartão de iniciativa do chat fica com o antigo", async () => {
+    const { tableId, sceneId, character } = await arenaFor(boss);
+    await startCombat(sceneId, boss);
+    await rename(character, player, `${TAG} Novo`);
+    expect(await names(sceneId, boss)).toEqual([`${TAG} Novo`]);
+    expect(await names(sceneId, player)).toEqual([`${TAG} Novo`]);
+    await rename(character, boss, `${TAG} Do Mestre`);
+    expect(await names(sceneId, player)).toEqual([`${TAG} Do Mestre`]);
+    const cards = await db.select({ roll: chatMessages.roll }).from(chatMessages).where(eq(chatMessages.tableId, tableId));
+    expect(cards.map((c) => c.roll?.label)).toEqual([`${TAG} Herói`]); // histórico: o nome da hora da rolagem
+  });
+
+  it("combate já em andamento com o nome antigo gravado: a visão mostra o nome atual", async () => {
+    const { sceneId, character, ids } = await arenaFor(boss, "thrullg");
+    await startCombat(sceneId, boss);
+    await setCombat(sceneId, { round: 1, turn: 0, order: [entry("personagem", character, 15, "Nome Velho"), entry("criatura", ids[0]!, 10, "Nome Velho Criatura")] });
+    expect(await names(sceneId, boss)).toEqual([`${TAG} Herói`, "Thrullg #1"]);
+    expect(JSON.stringify((await sceneView(sceneId, boss))!.combat)).not.toContain("Nome Velho");
+  });
+
+  it("depois de renomear, o jogador continua sem receber criatura oculta (nem id, nem nome)", async () => {
+    const { sceneId, character, ids } = await arenaFor(boss, "thrullg");
+    await startCombat(sceneId, boss);
+    await rename(character, player, `${TAG} Renomeado`);
+    const view = JSON.stringify((await sceneView(sceneId, player))!);
+    expect(view).not.toContain(ids[0]!);
+    expect(view).not.toContain("Thrullg");
+    expect(await names(sceneId, player)).toEqual([`${TAG} Renomeado`]);
   });
 });

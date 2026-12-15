@@ -5,7 +5,10 @@
 import { rollDice, type RandomSource } from "./dice";
 
 type EntryKind = "personagem" | "criatura";
-export type Initiative = { tipo: EntryKind; id: string; name: string; rolls: number[]; bonus: number; total: number };
+/** Uma entrada da iniciativa como é gravada: sem o nome (renomear não pode deixar a lista com o nome velho). */
+export type Initiative = { tipo: EntryKind; id: string; rolls: number[]; bonus: number; total: number };
+/** A entrada na tela: com o nome atual, lido pelo id no `sceneView`. */
+export type NamedInitiative = Initiative & { name: string };
 /** Quem embosca na rodada surpresa (p. 197): os personagens dos jogadores ou as criaturas do Mestre. */
 export type AmbushSide = "personagens" | "criaturas";
 /**
@@ -14,7 +17,9 @@ export type AmbushSide = "personagens" | "criaturas";
  * `hiddenTurn`: só na visão do jogador (combatFor), quando a vez é de uma criatura oculta; aí `turn` conta quantos da
  * lista já agiram nesta rodada e nenhum deles é o da vez.
  */
-export type CombatState = { round: number; turn: number; order: Initiative[]; surprise?: { side: AmbushSide }; hiddenTurn?: true };
+export type CombatState<E extends Initiative = Initiative> = { round: number; turn: number; order: E[]; surprise?: { side: AmbushSide }; hiddenTurn?: true };
+/** O combate na tela (`sceneView`): as entradas com o nome atual. */
+export type CombatView = CombatState<NamedInitiative>;
 
 /** Chave de uma entrada da iniciativa. */
 type EntryKey = { tipo: EntryKind; id: string };
@@ -29,7 +34,7 @@ export const entryKey = (i: EntryKey) => `${i.tipo}:${i.id}`;
 
 /** A entrada da vez: a única conta de "de quem é a vez" (undefined com a ordem vazia ou, na visão do jogador, na vez
  * de uma criatura oculta). */
-export const currentEntry = (state: CombatState): Initiative | undefined => (state.hiddenTurn ? undefined : state.order[state.turn]);
+export const currentEntry = <E extends Initiative>(state: CombatState<E>): E | undefined => (state.hiddenTurn ? undefined : state.order[state.turn]);
 
 /** É a vez deste personagem ou criatura? */
 export function isTurnOf(state: CombatState, entry: EntryKey): boolean {
@@ -75,10 +80,10 @@ function breakTies(group: Initiative[], reroll: () => number, depth = 0): Initia
  * Rola a iniciativa de todos e devolve em ordem (maior primeiro). Empate (p. 197): os empatados jogam de novo para
  * decidir quem age primeiro ENTRE ELES; o total e a posição diante dos demais não mudam.
  */
-export function rollInitiative(entries: { tipo: EntryKind; id: string; name: string; bonus: number }[], random?: RandomSource): Initiative[] {
+export function rollInitiative(entries: { tipo: EntryKind; id: string; bonus: number }[], random?: RandomSource): Initiative[] {
   const rolled = entries.map((e): [number, Initiative] => {
     const r = rollDice({ sides: 6, count: 2 }, random);
-    return [r.total + e.bonus, { tipo: e.tipo, id: e.id, name: e.name, bonus: e.bonus, rolls: r.rolls, total: r.total + e.bonus }];
+    return [r.total + e.bonus, { tipo: e.tipo, id: e.id, bonus: e.bonus, rolls: r.rolls, total: r.total + e.bonus }];
   });
   return byKeyDesc(rolled).flatMap((g) => breakTies(g, () => rollDice({ sides: 6, count: 2 }, random).total));
 }
@@ -127,10 +132,10 @@ export function setTotal(state: CombatState, key: string, total: number): Combat
  * O combate como um jogador o vê: só as entradas visíveis para ele (criatura oculta sai: nem id, nem nome, nem total).
  * Na vez de uma oculta, `hiddenTurn` e `turn` = quantos visíveis já passaram (a lista não aponta ninguém).
  */
-export function combatFor(state: CombatState, visible: (i: Initiative) => boolean): CombatState {
+export function combatFor<E extends Initiative>(state: CombatState<E>, visible: (i: E) => boolean): CombatState<E> {
   const order = state.order.filter(visible);
   const current = currentEntry(state);
   const passed = state.order.slice(0, state.turn).filter(visible).length;
-  const view: CombatState = { round: state.round, turn: passed, order, ...(state.surprise && { surprise: state.surprise }) };
+  const view: CombatState<E> = { round: state.round, turn: passed, order, ...(state.surprise && { surprise: state.surprise }) };
   return current && !visible(current) ? { ...view, hiddenTurn: true } : view;
 }

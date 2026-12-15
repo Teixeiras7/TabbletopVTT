@@ -75,7 +75,7 @@ describe("ação própria no mapa (colocar, mover, tirar, grid, fundo)", () => {
 });
 
 describe("aviso para as fichas", () => {
-  const e = (id: string) => ({ tipo: "personagem" as const, id, name: id, rolls: [], bonus: 0, total: 0 });
+  const e = (id: string) => ({ tipo: "personagem" as const, id, rolls: [], bonus: 0, total: 0 });
   const c = (round: number, turn: number, order = [e("a"), e("b")]) => ({ round, turn, order });
   it("só quando o combate começa, termina, ou a rodada ou quem tem a vez mudam", () => {
     expect(sheetsChanged(null, c(1, 0))).toBe(true);

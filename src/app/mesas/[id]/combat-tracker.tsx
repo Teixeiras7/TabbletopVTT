@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChevronDown, EyeOff, Swords } from "lucide-react";
 import { confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
-import { currentEntry, entryKey, seenTurn, type CombatState, type Initiative } from "@/lib/engine/combat";
+import { currentEntry, entryKey, seenTurn, type CombatView, type NamedInitiative } from "@/lib/engine/combat";
 import type { TokenView } from "@/lib/mesas/tokens";
 import { offline, safe } from "@/lib/offline";
 import { cn } from "@/lib/utils";
@@ -25,7 +25,7 @@ export function CombatTracker({
   onChanged,
 }: {
   sceneId: string;
-  combat: CombatState | null;
+  combat: CombatView | null;
   tokens: TokenView[];
   currentUserId: string;
   isMaster: boolean;
@@ -52,9 +52,9 @@ export function CombatTracker({
   const current = currentEntry(combat);
   const owner = current?.tipo === "personagem" ? tokens.find((t) => t.characterId === current.id)?.ownerId : undefined;
   const canEnd = !!current && (isMaster || owner === currentUserId);
-  const hiddenEntry = (i: Initiative) => i.tipo === "criatura" && !!tokens.find((t) => t.instanceId === i.id)?.hidden;
+  const hiddenEntry = (i: NamedInitiative) => i.tipo === "criatura" && !!tokens.find((t) => t.instanceId === i.id)?.hidden;
 
-  async function editTotal(i: Initiative, value: string) {
+  async function editTotal(i: NamedInitiative, value: string) {
     const total = Number(value);
     const seen = combat && seenTurn(combat);
     if (!seen || value.trim() === "" || total === i.total) return;

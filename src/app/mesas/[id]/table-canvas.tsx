@@ -21,7 +21,7 @@ import {
   type MapView,
   type OpenSheetDetail,
 } from "@/lib/mesas/map";
-import type { CombatState } from "@/lib/engine/combat";
+import type { CombatView } from "@/lib/engine/combat";
 import type { TokenRef, TokenResult, TokenView } from "@/lib/mesas/tokens";
 import { safe } from "@/lib/offline";
 import { initialSync, onNotice, onOwnWrite, onRefresh, onResponse, sheetsChanged } from "@/lib/mesas/scene-sync";
@@ -74,7 +74,7 @@ export function TableCanvas({
   backgroundUrl: string | null;
   currentUserId: string;
   isMaster: boolean;
-  combat: CombatState | null;
+  combat: CombatView | null;
   initialTokens: TokenView[];
   initialVersion: number;
 }) {

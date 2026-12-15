@@ -2,7 +2,7 @@ import "server-only";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { characters, combats, creatureImages, creatureInstances, creatures, gameTableMembers, gameTables, scenes, tokens } from "@/lib/db/schema";
-import { combatFor, type CombatState } from "@/lib/engine/combat";
+import { combatFor, type CombatState, type CombatView } from "@/lib/engine/combat";
 import { canManage, loadAccess } from "./characters";
 import { insideBoard } from "./map";
 import { sceneBoard } from "./queries";
@@ -37,7 +37,7 @@ type SceneView = {
   gridSize: number;
   background: { url: string; width: number | null; height: number | null } | null;
   tokens: TokenView[];
-  combat: CombatState | null;
+  combat: CombatView | null;
 };
 
 /**
@@ -48,7 +48,7 @@ type SceneView = {
 export async function sceneView(sceneId: string, userId: string): Promise<SceneView | null> {
   const [row] = await db.execute<{
     version: number; grid: number; url: string | null; width: number | null; height: number | null; combat: CombatState | null; tokens: TokenView[];
-    master: boolean; revealed: string[];
+    master: boolean; revealed: string[]; names: Record<string, string>;
   }>(sql`
     select ${scenes.version} as version, ${scenes.gridSize} as grid, ${scenes.backgroundUrl} as url,
       ${scenes.backgroundWidth} as width, ${scenes.backgroundHeight} as height, ${combats.state} as combat,
@@ -66,6 +66,14 @@ export async function sceneView(sceneId: string, userId: string): Promise<SceneV
         left join ${creatureImages} on ${creatureImages.tableId} = ${creatureInstances.tableId} and ${creatureImages.creatureId} = ${creatureInstances.creatureId}
         where ${tokens.sceneId} = ${scenes.id} and (${tokens.instanceId} is null or not ${creatureInstances.hidden} or ${gameTables.ownerId} = ${userId})
       ), '[]'::json) as tokens,
+      -- O nome atual de cada entrada da iniciativa, pelo id (o combate gravado não guarda nome).
+      coalesce((
+        select json_object_agg(e->>'id', coalesce(${characters.name}, coalesce(${creatures.name}, ${creatureInstances.creatureId}) || ' #' || ${creatureInstances.number}))
+        from jsonb_array_elements(${combats.state}->'order') e
+        left join ${characters} on e->>'tipo' = 'personagem' and ${characters.id} = (e->>'id')::uuid
+        left join ${creatureInstances} on e->>'tipo' = 'criatura' and ${creatureInstances.id} = (e->>'id')::uuid
+        left join ${creatures} on ${creatures.slug} = ${creatureInstances.creatureId}
+      ), '{}'::json) as names,
       ${gameTables.ownerId} = ${userId} as master,
       coalesce((select json_agg(${creatureInstances.id}) from ${creatureInstances}
         where ${creatureInstances.tableId} = ${scenes.tableId} and not ${creatureInstances.hidden}), '[]'::json) as revealed
@@ -75,6 +83,7 @@ export async function sceneView(sceneId: string, userId: string): Promise<SceneV
     left join ${combats} on ${combats.sceneId} = ${scenes.id}
     where ${scenes.id} = ${sceneId}`);
   if (!row) return null;
+  const combat: CombatView | null = row.combat && { ...row.combat, order: row.combat.order.map((i) => ({ ...i, name: row.names[i.id] ?? "—" })) };
   return {
     version: row.version,
     gridSize: row.grid,
@@ -83,9 +92,9 @@ export async function sceneView(sceneId: string, userId: string): Promise<SceneV
     // O jogador recebe a ordem sem as criaturas ocultas (nem id, nem nome, nem total; na vez delas, ninguém é o da vez).
     // Emboscada das criaturas: o jogador não vê o combate até o Mestre apertar "Detectados".
     combat:
-      !row.combat || row.master ? row.combat
-      : row.combat.surprise?.side === "criaturas" ? null
-      : combatFor(row.combat, (i) => i.tipo === "personagem" || row.revealed.includes(i.id)),
+      !combat || row.master ? combat
+      : combat.surprise?.side === "criaturas" ? null
+      : combatFor(combat, (i) => i.tipo === "personagem" || row.revealed.includes(i.id)),
   };
 }
 

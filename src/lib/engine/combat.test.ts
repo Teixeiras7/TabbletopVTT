@@ -8,7 +8,7 @@ const dice = (...faces: number[]) => {
 };
 
 /** Entrada de personagem (ou criatura, com tipo "criatura") com o total já rolado. */
-const i = (id: string, total = 10, tipo: Initiative["tipo"] = "personagem"): Initiative => ({ tipo, id, name: id, rolls: [], bonus: 0, total });
+const i = (id: string, total = 10, tipo: Initiative["tipo"] = "personagem"): Initiative => ({ tipo, id, rolls: [], bonus: 0, total });
 const c = (id: string, total = 10) => i(id, total, "criatura");
 const keys = (s: CombatState) => s.order.map(entryKey);
 const on = (...k: string[]) => new Set(k);
@@ -17,8 +17,8 @@ describe("iniciativa e rodadas (pp. 197-198)", () => {
   it("2d6 + Iniciativa, maior primeiro; empate rola de novo; personagem e criatura na mesma ordem", () => {
     const order = rollInitiative(
       [
-        { tipo: "personagem", id: "a", name: "A", bonus: 10 },
-        { tipo: "criatura", id: "b", name: "Thrullg #1", bonus: 10 },
+        { tipo: "personagem", id: "a", bonus: 10 },
+        { tipo: "criatura", id: "b", bonus: 10 },
       ],
       dice(3, 3, 3, 3, 6, 6, 1, 1), // empatam em 16; na nova rolagem A tira 12 e B tira 2
     );
@@ -31,9 +31,9 @@ describe("iniciativa e rodadas (pp. 197-198)", () => {
   it("a nova rolagem só decide a ordem entre os empatados: eles não passam nem caem abaixo de quem não empatou (p. 197)", () => {
     const order = rollInitiative(
       [
-        { tipo: "personagem", id: "a", name: "A", bonus: 10 },
-        { tipo: "personagem", id: "b", name: "B", bonus: 10 },
-        { tipo: "personagem", id: "c", name: "C", bonus: 9 },
+        { tipo: "personagem", id: "a", bonus: 10 },
+        { tipo: "personagem", id: "b", bonus: 10 },
+        { tipo: "personagem", id: "c", bonus: 9 },
       ],
       dice(3, 3, 3, 3, 3, 3, 1, 1, 6, 6), // A 16, B 16, C 15; desempate: A tira 2 (abaixo de 15), B tira 12
     );
@@ -47,13 +47,18 @@ describe("iniciativa e rodadas (pp. 197-198)", () => {
   it("empate de novo no desempate: só os que empataram outra vez rolam", () => {
     const order = rollInitiative(
       [
-        { tipo: "personagem", id: "a", name: "A", bonus: 0 },
-        { tipo: "personagem", id: "b", name: "B", bonus: 0 },
-        { tipo: "personagem", id: "c", name: "C", bonus: 0 },
+        { tipo: "personagem", id: "a", bonus: 0 },
+        { tipo: "personagem", id: "b", bonus: 0 },
+        { tipo: "personagem", id: "c", bonus: 0 },
       ],
       dice(2, 2, 2, 2, 2, 2, 5, 5, 5, 5, 1, 1, 1, 1, 6, 6), // todos 4; desempate A 10, B 10, C 2; de novo A 2, B 12
     );
     expect(order.map((x) => x.id)).toEqual(["b", "a", "c"]);
+  });
+
+  it("o combate gravado não guarda o nome: a visão lê o nome atual pelo id", () => {
+    const order = rollInitiative([{ tipo: "personagem", id: "a", bonus: 0 }], dice(3, 3));
+    expect(Object.keys(order[0]!).sort()).toEqual(["bonus", "id", "rolls", "tipo", "total"]);
   });
 
   it("Nyss: +1 nos testes de Iniciativa (p. 110); as demais raças, nada", () => {
@@ -134,6 +139,11 @@ describe("combate como o jogador vê (criatura oculta não aparece)", () => {
     expect(view.hiddenTurn).toBe(true);
     expect(view.turn).toBe(1); // 1 visível já passou (A); ninguém da lista é o da vez
     expect(seenTurn(view)).toBeNull();
+  });
+
+  it("os nomes da visão passam pelo filtro sem mudar", () => {
+    const named = { ...s, order: s.order.map((e) => ({ ...e, name: `Nome ${e.id}` })) };
+    expect(combatFor(named, visible).order.map((e) => e.name)).toEqual(["Nome A", "Nome revelada", "Nome B"]);
   });
 
   it("na vez de quem o jogador vê, a vez aponta para a entrada certa na lista filtrada", () => {
