@@ -12,6 +12,7 @@ import {
   sprayTip,
   sprayWidth,
   tokensHit,
+  tokensTouching,
   wallRect,
   type Pt,
 } from "./areas";
@@ -201,5 +202,31 @@ describe("tokens atingidos", () => {
       return { id: t.id, x: origin.x - cy - 0.5, y: origin.y + cx - 0.5 };
     };
     expect(tokensHit(sprayShape(sprayTip(origin, { x: 3.5, y: 9.5 }, true), Math.PI / 2, 8), tokens.map(turn))).toEqual(["a", "b"]);
+  });
+});
+
+describe("encostando (muro e cilindro): a base toca a borda sem nenhuma parte dentro", () => {
+  // Muralha de Fogo e de Pedra não podem encostar em base (p. 236); Sais Espirituais precisam encostar (p. 285).
+  const tok = (id: string, x: number, y: number) => ({ id, x, y });
+
+  it("muro: a vizinha de lado encosta; a da diagonal não encosta (o canto fica a 0,71″); quem está dentro é atingido, não encostando", () => {
+    const { shape } = wallRect({ x: 2, y: 4 }, { x: 4.5, y: 5.5 }); // x 2..5, y 4..6
+    const tokens = [tok("dentro", 3, 4), tok("esquerda", 1, 4), tok("baixo", 3, 6), tok("diagonal", 1, 3), tok("longe", 0, 4)];
+    expect(tokensHit(shape, tokens)).toEqual(["dentro"]);
+    expect(tokensTouching(shape, tokens)).toEqual(["esquerda", "baixo"]);
+  });
+
+  it("cilindro, nas 8 direções: encostando no lado comprido e nas pontas; 0,1″ fora ou dentro não é encostar", () => {
+    for (const a of DIRS) {
+      const { shape } = cylinderTo(O, local(a, 4, 0));
+      const w = CYLINDER_WIDTH / 2;
+      const at = (along: number, side: number) => ({ id: `${along}:${side}`, x: local(a, along, side).x - 0.5, y: local(a, along, side).y - 0.5 });
+      const tokens = [at(2, w + 0.5), at(4.5, 0), at(-0.5, 0), at(2, w + 0.6), at(2, -w - 0.4)];
+      expect(tokensTouching(shape, tokens)).toEqual([`2:${w + 0.5}`, "4.5:0", "-0.5:0"]);
+    }
+  });
+
+  it("raio: a base a 2 casas em linha reta de um raio de 3″ encosta", () => {
+    expect(tokensTouching({ kind: "circle", center: O, diameter: 3 }, [tok("reta2", O.x + 2 - 0.5, O.y - 0.5)])).toEqual(["reta2"]);
   });
 });

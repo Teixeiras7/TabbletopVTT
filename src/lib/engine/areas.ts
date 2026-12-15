@@ -129,12 +129,32 @@ export function baseInShape(base: Pt, shape: Pt[], r = BASE_RADIUS) {
   return inside;
 }
 
-/** Tokens (casa x, y; o centro da base é o meio da casa) com alguma parte da base sob o gabarito. */
+/** Centro da base do token (casa x, y): o meio da casa. */
+const baseOf = (t: { x: number; y: number }): Pt => ({ x: t.x + 0.5, y: t.y + 0.5 });
+
+const isHit = (template: Template, base: Pt) =>
+  Array.isArray(template) ? baseInShape(base, template) : baseInCircle(base, template.center, template.diameter);
+
+/** Distância do centro da base até a borda do gabarito (por fora). */
+const distToEdge = (template: Template, base: Pt) =>
+  Array.isArray(template)
+    ? Math.min(...template.map((a, i) => distToSegment(base, a, template[(i + 1) % template.length]!)))
+    : Math.hypot(base.x - template.center.x, base.y - template.center.y) - template.diameter / 2;
+
+/** Tokens com alguma parte da base sob o gabarito. */
 export function tokensHit<T extends { id: string; x: number; y: number }>(template: Template, tokens: T[]): string[] {
+  return tokens.filter((t) => isHit(template, baseOf(t))).map((t) => t.id);
+}
+
+/**
+ * Tokens só encostando: a base toca a borda do gabarito (com a mesma folga de 1e-6″) sem nenhuma parte dentro. Importa
+ * para muro e cilindro: Muralha de Fogo e de Pedra não podem encostar em base (p. 236); Sais Espirituais precisam (p. 285).
+ */
+export function tokensTouching<T extends { id: string; x: number; y: number }>(template: Template, tokens: T[]): string[] {
   return tokens
     .filter((t) => {
-      const base = { x: t.x + 0.5, y: t.y + 0.5 };
-      return Array.isArray(template) ? baseInShape(base, template) : baseInCircle(base, template.center, template.diameter);
+      const base = baseOf(t);
+      return !isHit(template, base) && distToEdge(template, base) <= BASE_RADIUS + OVERLAP_TOLERANCE;
     })
     .map((t) => t.id);
 }

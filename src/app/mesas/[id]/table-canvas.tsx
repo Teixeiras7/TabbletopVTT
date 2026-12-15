@@ -30,7 +30,7 @@ import { initialSync, onNotice, onOwnWrite, onRefresh, onResponse, sheetsChanged
 import { placeCreatureTokenAction, placeTokenAction, removeCreatureTokenAction, removeTokenAction, sceneViewAction } from "./actions";
 import { CombatTracker } from "./combat-tracker";
 import { MapToolbar, SHAPES, type MapTool, type MeasureShape } from "./map-toolbar";
-import { blastTo, coneTo, cylinderTo, tokensHit, wallRect, type Template } from "@/lib/engine/areas";
+import { blastTo, coneTo, cylinderTo, tokensHit, tokensTouching, wallRect, type Template } from "@/lib/engine/areas";
 
 // Pinça com dois dedos mesmo se um deles começou um arrasto (exemplo de multitoque do próprio Konva).
 Konva.hitOnDragEnabled = true;
@@ -380,15 +380,21 @@ export function TableCanvas({
       if (area) measureArea.current?.setAttrs({ points: toPx(area), strokeWidth: 2 * k, visible: true });
       template = area;
     }
-    // Tokens com alguma parte da base sob o gabarito: anel de destaque (só visual).
+    // Anel amarelo: alguma parte da base sob o gabarito (atingido). No muro e no cilindro, anel azul tracejado: só
+    // encostando (Muralha de Fogo e de Pedra não podem encostar em base; Sais Espirituais precisam). Só visual.
     const rings = measureRings.current;
     rings?.destroyChildren();
     if (template) {
       const hit = new Set(tokensHit(template, shownTokens));
+      const wallLike = shape === "muro" || shape === "cilindro";
+      const touching = new Set(wallLike ? tokensTouching(template, shownTokens) : []);
       for (const t of shownTokens) {
-        if (hit.has(t.id)) rings?.add(new Konva.Circle({ x: (t.x + 0.5) * g, y: (t.y + 0.5) * g, radius: g * 0.56, stroke: "#facc15", strokeWidth: 3 * k, listening: false, perfectDrawEnabled: false }));
+        const ring = { x: (t.x + 0.5) * g, y: (t.y + 0.5) * g, radius: g * 0.56, strokeWidth: 3 * k, listening: false, perfectDrawEnabled: false };
+        if (hit.has(t.id)) rings?.add(new Konva.Circle({ ...ring, stroke: "#facc15" }));
+        else if (touching.has(t.id)) rings?.add(new Konva.Circle({ ...ring, stroke: "#38bdf8", dash: [6 * k, 4 * k] }));
       }
       text += ` · ${hit.size} ${hit.size === 1 ? "atingido" : "atingidos"}`;
+      if (wallLike) text += ` · ${touching.size} encostando`;
     }
     measureText.current?.setAttrs({ text, fontSize: 14 * k, padding: 5 * k });
     measureLabel.current?.setAttrs({ x: p.x + 14 * k, y: p.y + 14 * k, visible: text !== "" });
