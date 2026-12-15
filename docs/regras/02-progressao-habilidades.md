@@ -130,7 +130,7 @@ Herói: 2 → +2 PP | 4 → +1 PM/hab/conexão/magia | 6 → +1 atributo | 8 →
 
 Veterano: 50 → +1 benefício de arquétipo | 55 → +2 PP | 60 → +1 PM/hab/con/magia | 65 → +1 atributo | 70 → +2 PP | 75 → +1 PM/hab/con/magia | 80 → +1 benefício de arquétipo **ou** (+1 carreira e +2 PP) | 85 → +1 atributo | 90 → +2 PP | 95 → +1 PM/hab/con/magia.
 
-Épico: tabela impressa é **idêntica** à do Veterano, com os mesmos XP totais (50…95) — ver Dúvidas.
+Épico: tabela impressa é **idêntica** à do Veterano, com os mesmos XP totais (50…95) — ver Dúvidas. **Decidido pelo usuário (etapa 25, em `src/lib/engine/character.ts`): Herói até 49 XP, Veterano de 50 a 99, Épico a partir de 100; o livro não diz.**
 
 **Significado dos itens** (p.152):
 - +2 PP: 2 pontos a gastar em perícias profissionais das carreiras do personagem (comprar nova ou aumentar existente), dentro do limite de nível (2/3/4).
@@ -319,7 +319,7 @@ Verificação da tabela vs. pacote 0→25: linhas ≤24 XP = 3× "+2 PP", 3× at
 ## 7. Dúvidas e ambiguidades
 
 1. **Nível máximo de perícia nas listas de carreira** (ex.: "Arrombar 4"): interpretei o número como nível máximo permitido por aquela carreira; a definição exata deve ser confirmada na seção de perícias/carreiras (cap3a, p.115+/p.165+). Iniciais são sempre nível 1 (ou 2 no Ladrão: Arrombar 2, Punga 2).
-2. **Tabela de progressão do nível Épico (p.152)**: **resolvido (imagem, etapa 6)** — conferido que Veterano e Épico são mesmo idênticos (não é erro de impressão nem de extração); cada estágio usa a mesma cadência de XP (50-95) e progressões. **Ainda em aberto**: a regra exata de quando um personagem passa de Herói para Veterano e de Veterano para Épico não foi encontrada nesta página nem nas partes já lidas — não implementar um limite fixo de XP total até achar essa regra em outra parte do livro (possivelmente no Cap. 8, O Mestre).
+2. **Tabela de progressão do nível Épico (p.152)**: **resolvido (imagem, etapa 6)** — conferido que Veterano e Épico são mesmo idênticos (não é erro de impressão nem de extração); cada estágio usa a mesma cadência de XP (50-95) e progressões. **Ainda em aberto**: a regra exata de quando um personagem passa de Herói para Veterano e de Veterano para Épico não foi encontrada nesta página nem nas partes já lidas — o livro não traz essa regra; **Decidido pelo usuário (etapa 25, em `src/lib/engine/character.ts`): Herói até 49 XP, Veterano de 50 a 99, Épico a partir de 100; o livro não diz.**
 3. **Ladrão — PM inicial** "Arma de Arremesso e 1 Arma de Mão 1": provável "Arma de Arremesso 1 e Arma de Mão 1"; formulação original estranha.
 4. **Sacerdote de Menoth**: "Conhecimento (fé menita)" sem nível (provável nível 1 como no morrowano).
 5. **Ataque em Sequência: Sangrar**: "faz um ataque corpo-a-corpo dano" — palavra ausente (provavelmente "adicional"); efeito (sem dano; alvo perde movimento ou ação) é claro.

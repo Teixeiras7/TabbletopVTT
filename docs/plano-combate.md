@@ -1,6 +1,6 @@
 # Plano — extensão do combate
 
-Aprovado pelo usuário em 2026-12-05. **Situação (2026-12-07):** fatias 1a e 1b prontas (1b inclui iniciativa por criatura e emboscada); a fatia 2 não começou. Regra geral: **o que o livro diz prevalece**; quando o livro não escreve, a decisão é do Mestre (usuário) e fica marcada como **regra da casa**; leitura duvidosa fica como **leitura literal, a confirmar**, sem travar o trabalho.
+Aprovado pelo usuário em 2026-12-05. **Situação (2026-12-14):** fatias 1a e 1b prontas (1b inclui iniciativa por criatura e emboscada); auditoria e correções antes da fatia 2 feitas (commits b6a83b9 a 0044, `docs/progresso.md`); a fatia 2 não começou. Regra geral: **o que o livro diz prevalece**; quando o livro não escreve, a decisão é do Mestre (usuário) e fica marcada como **regra da casa**; leitura duvidosa fica como **leitura literal, a confirmar**, sem travar o trabalho.
 
 O Rubrum20 (`docs/rubrum20-combate.md`) é só referência de interface e de fluxo. Nenhuma regra, número ou nome do Tormenta20 entra.
 
@@ -8,18 +8,21 @@ O Rubrum20 (`docs/rubrum20-combate.md`) é só referência de interface e de flu
 
 ## 1. Como funciona hoje
 
-- **Combate**: estado em `cenas.combate` (`{round, turn, order}`); regras puras em `src/lib/engine/combat.ts` (iniciativa, próxima vez); servidor em `src/lib/mesas/combat.ts` (passar a vez e zerar as ações da ficha num comando SQL só, gravado só se o combate ainda for o lido).
-- **Tokens** (`src/lib/mesas/tokens.ts`): só personagem (`personagem_id` obrigatório); `placeToken` confere dono/Mestre e casa dentro do tabuleiro; não confere VEL, vez nem casa ocupada.
-- **Brechas de segredo**: qualquer membro lê `tokens` e `cenas` (com o combate) pela REST e pelo Realtime; o DELETE de `tokens` chega a todos os conectados de todas as mesas; a iniciativa vai para o chat, que todos leem. Nenhuma criatura secreta pode existir antes da fatia 1a.
-- **Catálogo**: `actions.json` com 15 ações (`cost` quick/attack/full, `freeWith`, `altCost`); armas sem estatística (só em `docs/regras/06`); habilidades só texto; sem catálogo de condições nem de criaturas.
-- **Bug**: `castSpell` (`src/lib/mesas/characters.ts:639-644`) gasta sempre rápida normal (não usa a extra do Conjurador Rápido) e não confere se o personagem correu.
-- **Aba Mestre** (`mestre-panel.tsx`): XP; Bestiário "em breve". O Mestre já edita ficha e token de qualquer jogador (`canManage`); isso não é duplicado.
+- **Combate**: estado em `combates.estado` (`{round, turn, order, surprise?}`), só do servidor (sem GRANT, fora do Realtime). Regras puras em `src/lib/engine/combat.ts`: iniciativa (2d6 + Iniciativa; empate rola de novo só para a ordem entre os empatados, p. 197; Nyss +1 no teste, p. 110), `currentEntry`/`isTurnOf` (a única conta de "de quem é a vez"), `nextTurn` (grava só round/turn/order/surprise), `combatFor` (visão do jogador sem criaturas ocultas). Servidor em `src/lib/mesas/combat.ts`: passar a vez e zerar as ações de quem começa num comando SQL só, gravado só se o combate ainda for o lido.
+- **Tokens** (`src/lib/mesas/tokens.ts`): personagem **ou** criatura (instância), `placeToken`/`removeToken` únicos (`TokenRef`), que devolvem o motivo da recusa. Confere dono/Mestre, mesma mesa e casa dentro do tabuleiro; não confere VEL, vez nem casa ocupada (fatia 2). **Em combate** só o Mestre põe ou tira token; o jogador só move o que já está no mapa (A8, provisório até a fatia 2).
+- **Ações gastas** (decisão do estado do turno, 2026-12-14): ficam em `personagens.estado.actionsUsed` e `criaturas_instancias.estado.actionsUsed`, zeradas pelo servidor no mesmo comando que passa a vez. Não foram para `combates.estado`: a ficha e os cartões leem do personagem, e a trava fica no servidor. Em combate o jogador só acrescenta gasto; devolver uma ação gasta é com o Mestre. A fatia 4 (cartões de ação) passa a gastar pelo servidor, na ação escolhida.
+- **Segredo**: criatura oculta sai no próprio SELECT do `sceneView`; `tokens` e `combates` sem GRANT e fora do Realtime; só `cenas` (versão) e `mensagens` na publicação.
+- **Mapa** (`src/app/mesas/[id]/`): `table-canvas.tsx` (tokens, arrasto, menu), `use-measure.tsx` (Medir: reta, cone, raio, muro e cilindro, privado), `token-node.tsx` (desenho do token), `combat-tracker.tsx` (lista de turnos).
+- **Catálogo**: `actions.json` com 15 ações (`cost` quick/attack/full, `freeWith`, `altCost`); armas sem estatística (só em `docs/regras/06`); habilidades só texto; Bestiário com 17 criaturas (1b).
+- **Bug conhecido**: `castSpell` gasta sempre rápida normal (não usa a extra do Conjurador Rápido) e não confere se o personagem correu (fatia 5).
+- **Aba Mestre** (`mestre-panel.tsx`): XP, Bestiário, iniciar combate (normal/emboscada). O Mestre já edita ficha e token de qualquer jogador (`canManage`).
 
 ## 2. Decisões
 
 ### 2.1 Mapa, medida e visão
 - 1 casa = 1″ (1″ = 2 m, p. 196). Toda base ocupa 1 casa.
-- Distância **euclidiana de borda a borda** = distância entre centros − 1 (o livro mede com régua, p. 196). Corpo-a-corpo 0,5″ alcança as 8 vizinhas (diagonal ≈ 0,41″); arma de Alcance (2″) alcança casas com centro a até 3.
+- **Movimento** (p. 199, lido em 2026-12-14): "meça a distância entre a frente da sua base no início do movimento até a frente da base no final dele". É o deslocamento de um mesmo ponto da base, que numa linha reta é igual ao deslocamento do centro: a Reta do Medir (centro a centro) serve para o movimento. Girar no lugar não custa movimento, mas conta como ter se movido; o personagem só anda na direção da face. Não passa sobre a base de outro; atravessa aliado só terminando além da base dele.
+- **Alcance e distância entre personagens**: euclidiana **de borda a borda** = distância entre centros − 1 (o livro mede com régua, p. 196). Corpo-a-corpo 0,5″ alcança as 8 vizinhas (diagonal ≈ 0,41″); arma de Alcance (2″) alcança casas com centro a até 3.
 - Visão: arco frontal de 180° (p. 196) + paredes do Mestre. **Personagens e criaturas não bloqueiam a visão**; só paredes. Sem alcance máximo. Visão por jogador, não compartilhada; aliados sempre visíveis; Mestre vê tudo.
 - Não se ataca quem não se vê. "Cego" não existe nos caps. 4–6 e 9 (só como dano de gigante-a-vapor, cap. 8): fica registrado no catálogo de condições, sem efeito.
 - Paredes só o Mestre vê; o jogador vê só o resultado.
@@ -44,7 +47,15 @@ O Rubrum20 (`docs/rubrum20-combate.md`) é só referência de interface e de flu
 - Reação fora do turno: pergunta ao dono do personagem; o Mestre pode decidir por ele.
 
 ### 2.4 Áreas (livro)
-- **ADE** (p. 207): círculo de diâmetro ADE centrado no centro da base do alvo; atinge quem tem parte da base dentro do modelo; só encostar na borda não conta (decisão de 2026-12-10, `docs/regras-rajada-livro.md`). No grid: atinge a casa cujo centro esteja a MENOS de ADE/2 + 0,5 do centro do impacto. Dano direto `2d6+POD`, explosão `2d6+½POD`. Desvio (p. 208): 1d6 direção, 1d6″ distância, máximo metade da distância até o alvo.
+- **ADE** (p. 207): círculo de diâmetro ADE centrado no centro da base do alvo; atinge quem tem parte da base dentro do modelo; só encostar na borda não conta (decisão de 2026-12-10, `docs/regras-rajada-livro.md`). No grid: atinge a casa cujo centro esteja a MENOS de ADE/2 + 0,5 do centro do impacto. Dano direto `2d6+POD`, explosão `2d6+½POD`; ataque mágico de ADE `2d6+ARC`. Detalhes (pp. 207-208, lidos em 2026-12-14):
+  - cada dano é rolado e ampliado em separado; o efeito crítico só vale no acerto direto, mas aí todos sob o modelo sofrem o efeito crítico;
+  - deitado ganha **+4 ARM contra dano de explosão**;
+  - ADE mirada no chão é desviada automaticamente;
+  - alvo fora do ALC: erra sozinho, e o desvio parte do ponto na linha até o alvo, a ALC polegadas da origem (máximo de desvio: metade do ALC);
+  - alvo no alcance que erra: desvio a partir do centro do alvo (máximo: metade da distância da origem até o alvo, valor exato, sem arredondar);
+  - desvio: 1d6 direção pelo modelo (1 = passa do alvo, 4 = cai antes) e 1d6″ de distância;
+  - ADE desviada nunca dá acerto direto e não é bloqueada por terreno nem por personagem;
+  - ADE que erra alvo engajado é desviada (não segue a regra do novo alvo); o ponto de impacto é a origem do dano da explosão.
 - **Rajada** (p. 207-208, modelo na p. 342): trapézio estreito, com a ponta tocando a borda da base do ponto de origem e centrado sobre um alvo possível; comprimentos 6/8/10″. Medidas usadas: **ponta de 0,4″ e largura de 0,4″ + 0,14″ por polegada de distância da ponta** (conferidas pelo usuário no PDF). Atinge quem tem parte da base dentro do modelo (encostar não conta); ataque e dano separados por personagem, cada um ampliável; ignora ocultação, cobertura, furtividade e interpostos; sem o –4 contra engajado, e erro contra engajado é erro; terreno que bloqueia LdV bloqueia a rajada; cada atingido sofre acerto direto. Na p. 342 a escala da figura não permite medir centésimos: as medidas ficam como constantes do engine, fáceis de ajustar.
 
 ### 2.5 Emboscada (livro, p. 197) — feita na 1b, parte 5
@@ -80,6 +91,7 @@ O Rubrum20 (`docs/rubrum20-combate.md`) é só referência de interface e de flu
 | Ataque em Sequência: Sangrar | É ataque adicional | 155 |
 
 ### 2.7 Regras da casa
+- **Toda base tem 1″ (1 casa)**, de personagem ou criatura (decisão do usuário em 2026-12-10). O livro usa 30 mm (~1,18″) para base pequena (humanos, anões, gobbers, iosanos, nyss) e 40 mm para média (ogrun, trolloides, gigantes leves), pp. 196-197 (e o exemplo da p. 199); a diferença fica como regra da casa para caber no grid.
 - DEF base 5 (derrubado/imóvel) recebe cobertura/ocultação/deitar (o melhor) e elevação por cima.
 - Espiral das 4 criaturas dividida entre os ramos (ver §6): hipótese até conferir no livro.
 
@@ -148,6 +160,20 @@ A criatura usa o mesmo fluxo da ficha de personagem.
   - cada habilidade/benefício com efeito estruturado mostra um selo: **"automática"**, **"condicional (depende do mapa)"** ou **"só texto"**;
   - os cartões de rolagem listam os bônus aplicados pelo nome ("Gangue +1"), respeitando a regra do aliado oculto acima;
   - a aba Combate mostra os bônus ativos durante a vez do personagem.
+
+### 2.10 Interface do combate e pedidos registrados (2026-12-14)
+1. **Cartões de ação na tela do grid, embaixo do mapa**, no estilo do Rubrum20 (`docs/rubrum20-combate.md`, referência só de interface). Em combate, eles são o principal. As regras são só do Reinos de Ferro: alcance medido no tabuleiro, contador de ações extensível (habilidades que dão ação extra de um tipo específico, `CLAUDE.md` §15), amplificação de dado, buffs em aliado ou em si mesmo. Fatia 4 (magias e habilidades: fatia 5).
+   - As ações da **ficha** servem fora de combate. Gastar ação pela ficha em combate é **provisório até a fatia 4**, quando os cartões passam a gastar pelo servidor.
+2. **ECC em todo pedido** e o relatório diz quais agentes e skills foram usados (`CLAUDE.md` §24).
+3. **Lado** (aliado, inimigo, neutro) guardado na ficha (personagem e instância de criatura); **só o Mestre altera**. Bônus como Gangue e Linha Defensiva contam só aliados (do mesmo lado), e o "+2 se o aliado também tem" só conta aliados com a habilidade (§2.9). Fatia 4.
+4. **Equipar itens na ficha** (aba Equipamentos): item possuído x equipado (`CLAUDE.md` §14); armas e armadura equipadas aparecem na aba Combate (ataque, dano, ARM). Fatia 4.
+5. **Perícias sociais e de dois atributos**: o atributo é escolhido ao rolar. Pelo livro: nas sociais (Comandar, Enganar, Etiqueta, Intimidar, Negociação, Oratória, Seduzir, Subornar, Lidar com Animais) o Mestre escolhe o atributo conforme a abordagem (pp. 165, 169), então a tela oferece a escolha e o Mestre pode corrigir; nas de dois atributos (Falsificar: AGI ou INT, p. 176; Marinhagem: INT ou FOR) o livro manda usar **o menor**, e a tela já sugere esse (`docs/regras/03-pericias-conexoes.md`). Fatia 4 (rolagem de perícias).
+6. **Medir x áreas de regra**: a régua do Medir é livre e privada; magias e habilidades usam a área fixa da ficha (fatia 5, abaixo).
+7. **Commits** no nome do usuário, sem `Co-Authored-By` nem atribuição ao Claude (`CLAUDE.md` §24).
+8. **Fatia 2**, além do que já está nela:
+   - segurando o token com o botão esquerdo, o clique do direito mostra a régua reta junto do movimento (como a dobra do Medir);
+   - soltar o token na mesma casa não conta como mover;
+   - a aba Mestre ganha o botão **"Resetar ações"**, que escolhe um jogador ou uma criatura e devolve as ações gastas do turno.
 
 ## 3. Arquitetura: visão e tempo real
 
@@ -241,6 +267,7 @@ Testes: instâncias independentes; oculta não aparece ao jogador; vez de criatu
 
 **2 — Direção e VEL.**
 Giro livre gravado ao soltar, aviso de Mirar; em combate, avanço até VEL e corrida até 2 × VEL (distância euclidiana); não passar sobre a base de outro, atravessar aliado só terminando além (p. 199); casa ocupada por oculta recusada com a mensagem genérica; alcance em 2 camadas (avanço / corrida). Mestre: mover ou girar qualquer token, devolver movimento.
+Também (§2.10, item 8): régua reta junto do movimento (esquerdo segurando o token + clique do direito); soltar na mesma casa não conta como mover; "Resetar ações" na aba Mestre (jogador ou criatura). O movimento é medido pelo deslocamento da frente da base (= do centro numa reta, p. 199).
 Testes: geometria pura; fora da vez recusado; "conta como ter se movido"; mensagem igual para oculta e inexistente.
 
 **3 — Visão e paredes.**
@@ -300,3 +327,8 @@ Testes: casas atingidas pela rajada 6/8/10″ (trapézio) e pela ADE 3/4/5″; R
 27. Espiral das criaturas pelo livro: 4 com espiral, 13 com valor simples.
 28. Selos de efeito, bônus por nome no cartão e bônus ativos na aba Combate: fatia 4.
 29. Rodada surpresa sem detecção: outra rodada surpresa (p. 197); a batalha só começa no "Detectados".
+30. Bases ficam em 1″ (regra da casa); o livro usa 30 mm e 40 mm (§2.7).
+31. Muro e Cilindro: anel amarelo para atingido (parte da base dentro) e anel azul tracejado para quem só encosta (Muralha de Fogo e de Pedra não podem encostar, p. 236; Sais Espirituais precisam, p. 285). Feito.
+32. Em combate, só o Mestre põe ou tira token e devolve ação gasta; o jogador move o próprio token (livre até a fatia 2) e só acrescenta gasto. Feito.
+33. Movimento pela frente da base (p. 199): a Reta centro a centro serve para o movimento.
+34. Cartões de ação embaixo do mapa (fatia 4), ações da ficha fora de combate, lado na ficha (só o Mestre), equipar itens, perícias com escolha de atributo (o livro manda o menor nas de dois atributos), régua livre x área fixa, e os três pedidos da fatia 2 (§2.10).

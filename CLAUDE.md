@@ -579,7 +579,7 @@ Evite:
 
 Considere performance durante todo o desenvolvimento.
 
-Não espere a etapNEXT_PUBLIC_SUPABASE_URL=a final para descobrir problemas estruturais de desempenho.
+Não espere a etapa final para descobrir problemas estruturais de desempenho.
 
 ---
 
@@ -594,6 +594,18 @@ Quando a resposta for não, reavalie a abordagem.
 O projeto deve evoluir de forma progressiva, integrada e coerente.
 
 **Não implemente por implementar.**
+
+---
+
+## 24. Fluxo de trabalho
+
+Todo pedido usa o ECC (agentes e skills) no que se aplica: testes antes do código, revisor com contexto novo ao fim de cada bloco (de segurança e de banco quando mexer em permissão, RLS ou migration), atualizador de docs quando a documentação muda. O relatório de cada entrega diz quais agentes e skills foram usados.
+
+Cada commit passa em tipos, lint, testes de unidade, testes de banco (3 rodadas seguidas) e build.
+
+Migration que mexe em permissão ou policy: testar antes numa transação com ROLLBACK, guardar o SQL de reversão em `drizzle/reversao/` antes de aplicar e passar os revisores de banco e de segurança. Se algo falhar, parar e mostrar o erro em português simples, sem improvisar outro caminho.
+
+Commits no nome do usuário, sem `Co-Authored-By` e sem nenhuma atribuição ao Claude. Push só quando o usuário mandar, nunca com force. `git add` por arquivo.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

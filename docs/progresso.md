@@ -944,3 +944,33 @@ Tipos, lint e 49 testes de regra ok. **No Chrome**: Mestre iniciou o combate com
 - **Testes:** 123 de unidade e 88 de banco (3 rodadas seguidas). Novos: catálogo das criaturas, instâncias independentes, vazamentos (`sceneView`, chat, Storage), revelar/apagar em lote com um aviso só, iniciativa por criatura, visão do jogador da ordem, turno e total só do Mestre, rodada surpresa e "Detectados".
 - **Limite conhecido:** colocar criatura (e personagem) no mapa é por arrastar da lista; no celular e no tablet ainda não dá.
 - **Pendente de teste à mão:** partes 4 e 5.
+
+## Auditoria e correções (2026-12-14)
+
+**Status**: 12 commits, de `b6a83b9` a `c488c00`, em ordem. Nada novo de tela; é segurança, banco e acabamento. Esta etapa foi conferida no código e nas migrations; a suíte de testes não foi rodada na atualização desta documentação.
+
+- `b6a83b9` **Dependências**: Next 16.4.6 e zod 4.6.7, com os avisos de segurança fechados (entre eles DoS nas server actions) e `npm audit` sem avisos. Para quem usa: nada visível.
+- `f095a09` **Trava dos testes de banco**: `test:db` confere o host exato do projeto de teste. Para a segurança: testes que criam e apagam usuários e arquivos não agem mais em outro projeto.
+- `2e1a0af` **Sem rede**: ações com tratamento de erro; token recusado volta sozinho com aviso; ficha e lista de criaturas não somem numa falha passageira; dano não gravado é desfeito.
+- `82090aa` **Estado do personagem**: um campo inválido não apaga os outros (espiral, magia e ações continuam); o log de dano no chat usa só marcas válidas.
+- `6d59f61` **Imagens de criatura com teto**: 30 por mesa. O servidor reserva o nome antes do envio, e o Storage só aceita nome reservado (0043). Ver o incidente da 0042 abaixo.
+- `907fba2` **Tamanho da imagem**: o servidor recusa lado maior que o máximo do tipo (personagem e criatura 512 px, info 1600, fundo 2880). Antes, uma imagem de poucos KB podia declarar 30000 px e travar quem abrisse a ficha ou o mapa.
+- `5f598af` **Iniciativa**: empate rola de novo só entre os empatados (p. 197); total e posição dos outros não mudam. Nyss com +1 no teste de Iniciativa (p. 110), fora do valor da ficha.
+- `38f1561` **Muro e cilindro**: anel azul tracejado para quem só encosta na borda (Muralha de Fogo e de Pedra, p. 236; Sais Espirituais, p. 285), com as duas contagens no rótulo.
+- `26898cb` **Mapa**: Medir e token em arquivos próprios (`table-canvas.tsx` de 737 para 460 linhas), sem mudar o comportamento. Preparação da fatia 2.
+- `59af3bf` **Combate**: uma só conta para "de quem é a vez", usada no servidor, na ficha e na lista de turnos. Passar a vez e corrigir um total gravam só rodada, vez, ordem e surpresa. Para a segurança: o que só existe na visão do jogador não é gravado.
+- `f34179f` **Token e ações**: pôr, mover e tirar token numa só função para personagem e criatura, com o motivo da recusa. Em combate só o Mestre põe e tira token, e o jogador só move o que já está no mapa. Em combate o jogador gasta ações, mas só o Mestre devolve uma ação gasta.
+- `c488c00` **Banco (0044)**: índices por dono e por personagem no mapa; uma cena por mesa (UNIQUE); sai a policy de UPDATE do perfil (não tinha GRANT, era inócua); permissões escritas por extenso: `anon` nada, `authenticated` só SELECT nas 8 tabelas com leitura. Para a segurança: banco novo nasce igual. Testado antes em transação com ROLLBACK; reversão em `drizzle/reversao/`.
+
+### Incidente da 0042 (2026-12-11)
+
+A 0042 contava arquivos dentro da própria policy de `storage.objects`. Isso deu recursão infinita (erro 42P17, "infinite recursion detected in policy") e derrubou **todos** os envios de imagem ao Storage. Foi desfeita à mão no banco no mesmo dia (policy de volta à 0039). A 0043 substitui a 0042: reservas numa tabela própria, sem consultar `storage.objects`. A 0042 ficou no repositório com aviso e não deve ser aplicada sozinha.
+
+### Pendências
+
+- **(a) Direitos autorais**: textos do livro no repositório e no histórico do git. O repositório será privado; revisar antes de abrir.
+- **(b) Reserva órfã**: se o processo cair entre reservar e enviar a imagem de criatura, a reserva fica e conta no teto de 30. O Mestre não libera pela tela.
+- **(c) Empate no meio do combate**: quem entra no combate no meio com total igual ao de outro não rola desempate.
+- **(d) Token tirado no combate**: se o Mestre tira o token no meio do combate, o jogador volta a poder devolver ações.
+- **(e) Espiral das criaturas**: a leitura vetorial da espiral (pp. 328–335) ainda não foi feita.
+- **(f) OneDrive e `.next`**: a pasta `.next` sincronizada pelo OneDrive causou EPERM no build. Resolvido apagando `.next`. O projeto vai viver no GitHub e na Vercel.
