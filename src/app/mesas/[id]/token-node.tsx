@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Circle, Group, Image as KonvaImage, Rect, Text } from "react-konva";
 import type Konva from "konva";
-import type { TokenView } from "@/lib/mesas/tokens";
+import type { TokenRef, TokenView } from "@/lib/mesas/tokens";
 
 /** Carrega uma imagem para o Konva desenhar (sem a lib `use-image`: são poucas linhas). */
 export function useImage(url: string | null) {
@@ -31,7 +31,6 @@ export function useImage(url: string | null) {
   return image;
 }
 
-export type TokenRef = { kind: TokenView["kind"]; id: string };
 /** O personagem ou a criatura (instância) do token. */
 export const refOf = (t: TokenView): TokenRef | null =>
   t.kind === "personagem" ? (t.characterId ? { kind: "personagem", id: t.characterId } : null) : t.instanceId ? { kind: "criatura", id: t.instanceId } : null;

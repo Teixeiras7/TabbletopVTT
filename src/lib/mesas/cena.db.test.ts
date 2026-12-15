@@ -76,24 +76,24 @@ describe("versão da cena: todo aviso sai do banco", () => {
   it("colocar, mover e tirar o token sobem a versão uma vez cada", async () => {
     const id = await newCharacter();
     let v = await version();
-    expect(await placeToken(sceneId, id, player, 1, 1)).toBe(true);
+    expect((await placeToken(sceneId, { kind: "personagem", id: id }, player, 1, 1)).ok).toBe(true);
     expect(await version()).toBe(++v);
-    expect(await placeToken(sceneId, id, player, 2, 1)).toBe(true);
+    expect((await placeToken(sceneId, { kind: "personagem", id: id }, player, 2, 1)).ok).toBe(true);
     expect(await version()).toBe(++v);
-    expect(await removeToken(sceneId, id, player)).toBe(true);
+    expect((await removeToken(sceneId, { kind: "personagem", id: id }, player)).ok).toBe(true);
     expect(await version()).toBe(++v);
   });
 
   it("apagar um personagem que está no mapa (cascata) sobe a versão", async () => {
     const id = await newCharacter();
-    await placeToken(sceneId, id, player, 3, 3);
+    await placeToken(sceneId, { kind: "personagem", id: id }, player, 3, 3);
     const v = await version();
     await db.delete(characters).where(eq(characters.id, id));
     expect(await version()).toBe(v + 1);
   });
 
   it("trocar o grid com 10 tokens no mapa sobe a versão no máximo 2 vezes", async () => {
-    for (let i = 0; i < 10; i++) await placeToken(sceneId, await newCharacter(), player, 20 + i, 20);
+    for (let i = 0; i < 10; i++) await placeToken(sceneId, { kind: "personagem", id: await newCharacter() }, player, 20 + i, 20);
     const v = await version();
     expect(await updateSceneGridSize(sceneId, master, 80)).toBe(true); // 18 × 18: todos os 10 são recolocados
     const after = await version();
@@ -116,7 +116,7 @@ describe("versão da cena: todo aviso sai do banco", () => {
 describe("sceneView: o mapa inteiro numa leitura só, só para quem é da mesa", () => {
   it("Mestre e jogador recebem grid, tokens, combate e a versão; quem não é da mesa recebe null", async () => {
     const id = await newCharacter();
-    await placeToken(sceneId, id, player, 5, 6);
+    await placeToken(sceneId, { kind: "personagem", id: id }, player, 5, 6);
     await db.execute(sql`insert into combates (cena_id, estado) values (${sceneId}, '{"round":2,"turn":0,"order":[]}'::jsonb)`);
     const v = await version();
     for (const user of [master, player]) {

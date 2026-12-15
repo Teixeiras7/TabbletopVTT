@@ -2,7 +2,7 @@
 
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { placeCreatureToken, placeToken, removeCreatureToken, removeToken, sceneView } from "@/lib/mesas/tokens";
+import { placeToken, removeToken, sceneView, type TokenRef, type TokenResult } from "@/lib/mesas/tokens";
 import { detected, endCombat, endTurn, setInitiativeTotal, startCombat } from "@/lib/mesas/combat";
 import type { AmbushSide, SeenTurn } from "@/lib/engine/combat";
 import { requireUser } from "@/lib/auth/session";
@@ -112,30 +112,21 @@ export async function sceneViewAction(sceneId: string) {
   return parsed.success ? sceneView(parsed.data, user.id) : null;
 }
 
-/** Coloca/move o personagem numa casa do mapa (dono ou Mestre). */
-export async function placeTokenAction(sceneId: string, characterId: string, x: number, y: number) {
+const tokenRefSchema = z.object({ kind: z.enum(["personagem", "criatura"]), id: z.uuid() });
+const INVALID_TOKEN: TokenResult = { ok: false, error: "Dados inválidos." };
+
+/** Coloca/move o personagem (dono ou Mestre) ou a criatura (só o Mestre) numa casa do mapa. */
+export async function placeTokenAction(sceneId: string, ref: TokenRef, x: number, y: number): Promise<TokenResult> {
   const user = await requireUser();
-  const ids = z.object({ sceneId: z.uuid(), characterId: z.uuid(), x: cellSchema, y: cellSchema }).safeParse({ sceneId, characterId, x, y });
-  return ids.success ? placeToken(ids.data.sceneId, ids.data.characterId, user.id, ids.data.x, ids.data.y) : false;
+  const p = z.object({ sceneId: z.uuid(), ref: tokenRefSchema, x: cellSchema, y: cellSchema }).safeParse({ sceneId, ref, x, y });
+  return p.success ? placeToken(p.data.sceneId, p.data.ref, user.id, p.data.x, p.data.y) : INVALID_TOKEN;
 }
 
-export async function removeTokenAction(sceneId: string, characterId: string) {
+/** Tira do mapa o personagem ou a criatura. */
+export async function removeTokenAction(sceneId: string, ref: TokenRef): Promise<TokenResult> {
   const user = await requireUser();
-  const ids = z.object({ sceneId: z.uuid(), characterId: z.uuid() }).safeParse({ sceneId, characterId });
-  return ids.success ? removeToken(ids.data.sceneId, ids.data.characterId, user.id) : false;
-}
-
-/** Coloca/move a criatura numa casa do mapa (só o Mestre). */
-export async function placeCreatureTokenAction(sceneId: string, instanceId: string, x: number, y: number) {
-  const user = await requireUser();
-  const ids = z.object({ sceneId: z.uuid(), instanceId: z.uuid(), x: cellSchema, y: cellSchema }).safeParse({ sceneId, instanceId, x, y });
-  return ids.success ? placeCreatureToken(ids.data.sceneId, ids.data.instanceId, user.id, ids.data.x, ids.data.y) : false;
-}
-
-export async function removeCreatureTokenAction(sceneId: string, instanceId: string) {
-  const user = await requireUser();
-  const ids = z.object({ sceneId: z.uuid(), instanceId: z.uuid() }).safeParse({ sceneId, instanceId });
-  return ids.success ? removeCreatureToken(ids.data.sceneId, ids.data.instanceId, user.id) : false;
+  const p = z.object({ sceneId: z.uuid(), ref: tokenRefSchema }).safeParse({ sceneId, ref });
+  return p.success ? removeToken(p.data.sceneId, p.data.ref, user.id) : INVALID_TOKEN;
 }
 
 /** Combate da cena (iniciar e encerrar: Mestre; encerrar turno: dono do personagem da vez ou Mestre). */

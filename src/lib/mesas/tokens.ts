@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { characters, combats, creatureImages, creatureInstances, creatures, gameTableMembers, gameTables, scenes, tokens } from "@/lib/db/schema";
 import { combatFor, type CombatState } from "@/lib/engine/combat";
@@ -89,54 +89,78 @@ export async function sceneView(sceneId: string, userId: string): Promise<SceneV
   };
 }
 
-/**
- * Coloca o personagem na casa (ou move, se já está no mapa). Casa fora do tabuleiro real (grid e imagem de fundo da
- * cena) é recusada. Grava só se o tabuleiro ainda for o lido: um grid mudado no meio não deixa o token fora do mapa.
- */
-export async function placeToken(sceneId: string, characterId: string, userId: string, x: number, y: number) {
-  const [a, board] = await Promise.all([loadAccess(characterId, userId), sceneBoard(sceneId)]);
-  if (!a || !canManage(a) || !board || a.tableId !== board.tableId) return false;
-  if (!insideBoard({ x, y }, board.cells)) return false;
-  const written = await db.execute(sql`
-    insert into ${tokens} (cena_id, personagem_id, x, y)
-    select ${sceneId}, ${characterId}, ${x}, ${y}
-    where exists (select 1 from ${scenes} where ${scenes.id} = ${sceneId} and ${scenes.gridSize} = ${board.gridSize} and ${scenes.backgroundUrl} is not distinct from ${board.url})
-    on conflict (cena_id, personagem_id) do update set x = excluded.x, y = excluded.y
-    returning 1`);
-  return written.length > 0;
-}
+/** O personagem ou a criatura (instância) de um token. */
+export type TokenRef = { kind: TokenView["kind"]; id: string };
+export type TokenResult = { ok: true } | { ok: false; error: string };
 
-/** Tira o personagem do mapa. */
-export async function removeToken(sceneId: string, characterId: string, userId: string) {
-  const a = await loadAccess(characterId, userId);
-  if (!a || !canManage(a)) return false;
-  await db.delete(tokens).where(and(eq(tokens.sceneId, sceneId), eq(tokens.characterId, characterId)));
-  return true;
-}
+const refused = (error: string): TokenResult => ({ ok: false, error });
+const IN_COMBAT_PLACE = refused("Em combate, só o Mestre põe um token no mapa.");
+const IN_COMBAT_REMOVE = refused("Em combate, só o Mestre tira um token do mapa.");
+const NOT_YOURS = refused("Só o dono do personagem ou o Mestre mexe neste token.");
+const MASTER_ONLY = refused("Só o Mestre mexe nas criaturas.");
 
 /**
- * Coloca (ou move) a criatura na casa: só o Mestre da mesa, só instância da mesma mesa da cena, casa dentro do
- * tabuleiro real. Grava só se o tabuleiro ainda for o lido (como `placeToken`).
+ * Quem mexe no token e se é o Mestre. Personagem: o dono ou o Mestre, da mesa da cena. Criatura: só o Mestre (a
+ * instância é conferida na gravação: precisa ser da mesa da cena).
  */
-export async function placeCreatureToken(sceneId: string, instanceId: string, userId: string, x: number, y: number) {
-  const board = await sceneBoard(sceneId);
-  if (!board || board.ownerId !== userId || !insideBoard({ x, y }, board.cells)) return false;
-  const written = await db.execute(sql`
-    insert into ${tokens} (cena_id, instancia_id, x, y)
-    select ${sceneId}, ${instanceId}, ${x}, ${y}
-    where exists (
-      select 1 from ${scenes} join ${creatureInstances} on ${creatureInstances.tableId} = ${scenes.tableId}
-      where ${scenes.id} = ${sceneId} and ${creatureInstances.id} = ${instanceId}
-        and ${scenes.gridSize} = ${board.gridSize} and ${scenes.backgroundUrl} is not distinct from ${board.url})
-    on conflict (cena_id, instancia_id) do update set x = excluded.x, y = excluded.y
-    returning 1`);
-  return written.length > 0;
+async function tokenAccess(board: NonNullable<Awaited<ReturnType<typeof sceneBoard>>>, ref: TokenRef, userId: string) {
+  if (ref.kind === "criatura") return board.ownerId === userId ? { isMaster: true } : MASTER_ONLY;
+  const a = await loadAccess(ref.id, userId);
+  return a && canManage(a) && a.tableId === board.tableId ? { isMaster: a.isMaster } : NOT_YOURS;
 }
 
-/** Tira a criatura do mapa (só o Mestre; ela continua na mesa, na aba Mestre). */
-export async function removeCreatureToken(sceneId: string, instanceId: string, userId: string) {
+const refColumn = (ref: TokenRef) => sql.identifier(ref.kind === "personagem" ? tokens.characterId.name : tokens.instanceId.name);
+const noCombat = (sceneId: string) => sql`not exists (select 1 from ${combats} where ${combats.sceneId} = ${sceneId})`;
+
+/**
+ * Coloca o personagem ou a criatura na casa (ou move, se já está no mapa). Casa fora do tabuleiro real (grid e imagem
+ * de fundo da cena) é recusada. Grava só se o tabuleiro ainda for o lido: um grid mudado no meio não deixa o token
+ * fora do mapa. Em combate, o jogador só move o token que já está no mapa; pôr um novo, só o Mestre (A8; o movimento
+ * pela VEL fica para a fatia 2). Mover e pôr num comando só: o combate que começa no meio já vale.
+ */
+export async function placeToken(sceneId: string, ref: TokenRef, userId: string, x: number, y: number): Promise<TokenResult> {
   const board = await sceneBoard(sceneId);
-  if (!board || board.ownerId !== userId) return false;
-  await db.delete(tokens).where(and(eq(tokens.sceneId, sceneId), eq(tokens.instanceId, instanceId)));
-  return true;
+  if (!board) return refused("Cena não encontrada.");
+  const who = await tokenAccess(board, ref, userId);
+  if ("ok" in who) return who;
+  if (!insideBoard({ x, y }, board.cells)) return refused("Essa casa fica fora do tabuleiro.");
+  const column = refColumn(ref);
+  const sameBoard = sql`exists (
+    select 1 from ${scenes}
+    ${ref.kind === "criatura" ? sql`join ${creatureInstances} on ${creatureInstances.tableId} = ${scenes.tableId} and ${creatureInstances.id} = ${ref.id}` : sql``}
+    where ${scenes.id} = ${sceneId} and ${scenes.gridSize} = ${board.gridSize} and ${scenes.backgroundUrl} is not distinct from ${board.url})`;
+  const [row] = await db.execute<{ n: number }>(sql`
+    with moved as (
+      update ${tokens} set x = ${x}, y = ${y}
+      where ${tokens.sceneId} = ${sceneId} and ${column} = ${ref.id} and ${sameBoard}
+      returning 1
+    ), added as (
+      insert into ${tokens} (cena_id, ${column}, x, y)
+      select ${sceneId}, ${ref.id}, ${x}, ${y}
+      where not exists (select 1 from moved) and ${sameBoard} and ${who.isMaster ? sql`true` : noCombat(sceneId)}
+      on conflict (cena_id, ${column}) do update set x = excluded.x, y = excluded.y
+      returning 1
+    )
+    select ((select count(*) from moved) + (select count(*) from added))::int as n`);
+  if (row && row.n > 0) return { ok: true };
+  if (!who.isMaster && (await inCombat(sceneId))) return IN_COMBAT_PLACE;
+  return refused(ref.kind === "criatura" ? "Criatura não encontrada nesta mesa." : "O mapa mudou. Tente de novo.");
+}
+
+/** Tira do mapa (a criatura continua na mesa, na aba Mestre). Em combate, só o Mestre tira (A8). */
+export async function removeToken(sceneId: string, ref: TokenRef, userId: string): Promise<TokenResult> {
+  const board = await sceneBoard(sceneId);
+  if (!board) return refused("Cena não encontrada.");
+  const who = await tokenAccess(board, ref, userId);
+  if ("ok" in who) return who;
+  const removed = await db.execute(sql`
+    delete from ${tokens}
+    where ${tokens.sceneId} = ${sceneId} and ${refColumn(ref)} = ${ref.id} and ${who.isMaster ? sql`true` : noCombat(sceneId)}
+    returning 1`);
+  if (removed.length === 0 && !who.isMaster && (await inCombat(sceneId))) return IN_COMBAT_REMOVE;
+  return { ok: true }; // já fora do mapa também é ok
+}
+
+async function inCombat(sceneId: string) {
+  return (await db.select({ id: combats.sceneId }).from(combats).where(eq(combats.sceneId, sceneId)).limit(1)).length > 0;
 }

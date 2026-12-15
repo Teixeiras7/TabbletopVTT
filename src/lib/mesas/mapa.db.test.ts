@@ -53,8 +53,8 @@ afterAll(async () => {
 
 describe("tabuleiro com imagem mais estreita que o padrão", () => {
   it("grid 45 → 80 → 45: token no meio e na borda terminam dentro do mapa nos dois tamanhos", async () => {
-    expect(await placeToken(sceneId, middle, player, 11, 16)).toBe(true);
-    expect(await placeToken(sceneId, edge, player, 21, 31)).toBe(true); // última coluna e última linha (22 × 32)
+    expect((await placeToken(sceneId, { kind: "personagem", id: middle }, player, 11, 16)).ok).toBe(true);
+    expect((await placeToken(sceneId, { kind: "personagem", id: edge }, player, 21, 31)).ok).toBe(true); // última coluna e última linha (22 × 32)
 
     expect(await updateSceneGridSize(sceneId, master, 80)).toBe(true); // 12 × 18
     expect(await pos(middle)).toEqual({ x: 6, y: 9 });
@@ -73,21 +73,21 @@ describe("tabuleiro com imagem mais estreita que o padrão", () => {
       expect(await updateSceneGridSize(sceneId, master, cell)).toBe(true);
       const cols = Math.max(1, Math.floor(narrow.width / cell));
       const rows = Math.floor(narrow.height / cell);
-      expect(await placeToken(sceneId, spare, player, cols - 1, rows - 1)).toBe(true);
-      expect(await placeToken(sceneId, spare, player, cols, rows - 1)).toBe(false);
-      expect(await placeToken(sceneId, spare, player, cols - 1, rows)).toBe(false);
+      expect((await placeToken(sceneId, { kind: "personagem", id: spare }, player, cols - 1, rows - 1)).ok).toBe(true);
+      expect((await placeToken(sceneId, { kind: "personagem", id: spare }, player, cols, rows - 1)).ok).toBe(false);
+      expect((await placeToken(sceneId, { kind: "personagem", id: spare }, player, cols - 1, rows)).ok).toBe(false);
       expect(await pos(spare)).toEqual({ x: cols - 1, y: rows - 1 }); // a recusada não mexeu
     }
     await updateSceneGridSize(sceneId, master, 45);
   });
 
   it("trocar e remover a imagem recolocam os tokens; só o Mestre muda o tabuleiro", async () => {
-    await placeToken(sceneId, middle, player, 11, 16);
+    await placeToken(sceneId, { kind: "personagem", id: middle }, player, 11, 16);
     expect(await updateSceneBackground(sceneId, master, { url: "https://exemplo.test/largo.webp", width: 1440, height: 600 })).toBe(true); // 32 × 13
     expect(await pos(middle)).toEqual({ x: 11, y: 12 });
     expect(await updateSceneBackground(sceneId, master, null)).toBe(true); // área padrão 32 × 32
     expect(await pos(middle)).toEqual({ x: 11, y: 12 });
-    expect(await placeToken(sceneId, middle, player, 31, 31)).toBe(true);
+    expect((await placeToken(sceneId, { kind: "personagem", id: middle }, player, 31, 31)).ok).toBe(true);
     expect(await updateSceneGridSize(sceneId, player, 80)).toBe(false);
     expect((await db.select({ g: scenes.gridSize }).from(scenes).where(eq(scenes.id, sceneId)))[0]!.g).toBe(45);
   });

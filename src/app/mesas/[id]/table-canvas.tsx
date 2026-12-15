@@ -22,14 +22,14 @@ import {
   type OpenSheetDetail,
 } from "@/lib/mesas/map";
 import type { CombatState } from "@/lib/engine/combat";
-import type { TokenView } from "@/lib/mesas/tokens";
+import type { TokenRef, TokenResult, TokenView } from "@/lib/mesas/tokens";
 import { safe } from "@/lib/offline";
 import { initialSync, onNotice, onOwnWrite, onRefresh, onResponse, sheetsChanged } from "@/lib/mesas/scene-sync";
-import { placeCreatureTokenAction, placeTokenAction, removeCreatureTokenAction, removeTokenAction, sceneViewAction } from "./actions";
+import { placeTokenAction, removeTokenAction, sceneViewAction } from "./actions";
 import { CombatTracker } from "./combat-tracker";
 import { MapToolbar, type MapTool, type MeasureShape } from "./map-toolbar";
 import { useMeasure } from "./use-measure";
-import { TokenNode, refOf, useImage, type TokenRef } from "./token-node";
+import { TokenNode, refOf, useImage } from "./token-node";
 
 // Pinça com dois dedos mesmo se um deles começou um arrasto (exemplo de multitoque do próprio Konva).
 Konva.hitOnDragEnabled = true;
@@ -290,19 +290,18 @@ export function TableCanvas({
   async function place(ref: TokenRef, cell: { x: number; y: number }) {
     const before = tokens.find((t) => refOf(t)?.id === ref.id); // undefined: token novo, vindo da lateral
     setTokens((prev) => prev.map((t) => (refOf(t)?.id === ref.id ? { ...t, ...cell, grid: gridSize } : t))); // move na hora
-    const call = ref.kind === "personagem" ? placeTokenAction(sceneId, ref.id, cell.x, cell.y) : placeCreatureTokenAction(sceneId, ref.id, cell.x, cell.y);
-    settle(await safe(call, null), before, "mover");
+    settle(await safe(placeTokenAction(sceneId, ref, cell.x, cell.y), null), before, "mover");
   }
 
   /**
    * Depois de pôr, mover ou tirar: busca em seguida (aceito, mostra o token; um token novo não tem como aparecer
-   * antes). Recusado (false) ou sem rede (null): só aquele token volta a como estava (os outros, movidos no meio ou
-   * vindos do Realtime, ficam) e um aviso diz o que houve.
+   * antes). Recusado ou sem rede (null): só aquele token volta a como estava (os outros, movidos no meio ou vindos do
+   * Realtime, ficam) e um aviso diz o motivo que o servidor deu.
    */
-  function settle(ok: boolean | null, before: TokenView | undefined, what: "mover" | "tirar") {
-    if (!ok) {
+  function settle(result: TokenResult | null, before: TokenView | undefined, what: "mover" | "tirar") {
+    if (!result?.ok) {
       if (before) setTokens((prev) => [...prev.filter((t) => t.id !== before.id), before]);
-      setNotice(ok === null ? `Sem conexão: não deu para ${what} o token.` : `Não deu para ${what} o token.`);
+      setNotice(result ? result.error : `Sem conexão: não deu para ${what} o token.`);
     }
     ownWrite();
   }
@@ -313,8 +312,7 @@ export function TableCanvas({
     if (!ref) return;
     const before = t;
     setTokens((prev) => prev.filter((x) => x.id !== t.id));
-    const call = ref.kind === "personagem" ? removeTokenAction(sceneId, ref.id) : removeCreatureTokenAction(sceneId, ref.id);
-    settle(await safe(call, null), before, "tirar");
+    settle(await safe(removeTokenAction(sceneId, ref), null), before, "tirar");
   }
 
   /** Abre a ficha do token: a barra lateral (Fichas) ou a ficha da criatura (aba Mestre) ouvem o aviso. */

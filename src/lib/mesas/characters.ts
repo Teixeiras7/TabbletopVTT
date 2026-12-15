@@ -327,6 +327,14 @@ export async function updateCharacterState(characterId: string, userId: string, 
   if (!sheet) return { ok: false, errors: ["Ficha indisponível."] };
   const rows = actionRows(idx, { abilities: sheet.abilities.map((x) => x.slug), benefits: sheet.benefits.map((x) => x.slug) });
   if (next.data.actionsUsed && !validActionsUsed(next.data.actionsUsed, rows)) return { ok: false, errors: ["Combinação de ações inválida."] };
+  // Em combate, o jogador só gasta ações: devolver uma já gasta é com o Mestre (A8; o servidor zera no início do turno).
+  if (next.data.actionsUsed && !a.isMaster) {
+    const spent = characterStateSchema.shape.actionsUsed.safeParse((a.state as { actionsUsed?: unknown } | null)?.actionsUsed);
+    const givesBack = !spent.success || (!!spent.data && !keepsAll(next.data.actionsUsed, spent.data)); // gravado inválido: não arrisca
+    if (givesBack && (await combatStatus(characterId)).inCombat) {
+      return { ok: false, errors: ["Em combate, só o Mestre devolve uma ação gasta."] };
+    }
+  }
   // Só dano e ações vêm do cliente (foco/fadiga, só o servidor muda); o resto do estado gravado fica.
   const merged = mergeState(a.state, {
     ...(next.data.marks && { marks: clampMarks(next.data.marks, spiralBranches(sheet.vitality)) }),
@@ -588,6 +596,15 @@ function magicOf(state: unknown, arc: number): MagicState {
 /** Grava o estado só se ele ainda for o que foi lido (`state`); false = outra mudança chegou antes. */
 async function saveState(characterId: string, state: unknown, patch: Record<string, unknown>) {
   return updateIfUnchanged(characters, byId(characterId), [[characters.state, state]], { state: mergeState(state, patch) });
+}
+
+/** `next` tem tudo o que `before` tinha (cada gasto contado com repetição)? */
+function keepsAll(next: readonly string[], before: readonly string[]) {
+  const left = [...next];
+  return before.every((x) => {
+    const at = left.indexOf(x);
+    return at !== -1 && left.splice(at, 1).length === 1;
+  });
 }
 
 /** O personagem está num combate em andamento? E é a vez dele? (conjurar em combate só na própria vez). */

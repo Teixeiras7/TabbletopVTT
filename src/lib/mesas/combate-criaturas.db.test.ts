@@ -12,7 +12,7 @@ import { TAG, caster, details } from "@/test/fixtures";
 import { createTestUser, deleteTestUsers } from "@/test/users";
 import { createTable } from "./queries";
 import { addCreatures, setCreatureHidden } from "./creatures";
-import { placeCreatureToken, placeToken, sceneView } from "./tokens";
+import { placeToken, sceneView } from "./tokens";
 import { detected, endCombat, endTurn, setInitiativeTotal, startCombat } from "./combat";
 
 let master = "";
@@ -35,13 +35,13 @@ async function arena(...slugs: string[]) {
   await db.insert(gameTableMembers).values({ tableId, userId: player });
   const sceneId = (await db.select({ id: scenes.id }).from(scenes).where(eq(scenes.tableId, tableId)))[0]!.id;
   const [ch] = await db.insert(characters).values({ tableId, ownerId: player, name: `${TAG} Herói`, choices: caster, details }).returning({ id: characters.id });
-  expect(await placeToken(sceneId, ch!.id, player, 0, 0)).toBe(true);
+  expect((await placeToken(sceneId, { kind: "personagem", id: ch!.id }, player, 0, 0)).ok).toBe(true);
   const ids: string[] = [];
   for (const [n, slug] of slugs.entries()) {
     const r = await addCreatures(tableId, master, slug, 1);
     if (!r.ok) throw new Error(r.error);
     ids.push(r.ids[0]!);
-    expect(await placeCreatureToken(sceneId, r.ids[0]!, master, n + 1, 1)).toBe(true);
+    expect((await placeToken(sceneId, { kind: "criatura", id: r.ids[0]! }, master, n + 1, 1)).ok).toBe(true);
   }
   return { tableId, sceneId, character: ch!.id, ids };
 }
@@ -72,7 +72,7 @@ describe("iniciar: personagens e criaturas na mesma ordem", () => {
     const sceneId = (await db.select({ id: scenes.id }).from(scenes).where(eq(scenes.tableId, tableId)))[0]!.id;
     expect(await startCombat(sceneId, master)).toMatchObject({ ok: false });
     const r = await addCreatures(tableId, master, "mawg-escavador", 1);
-    await placeCreatureToken(sceneId, r.ok ? r.ids[0]! : "", master, 1, 1);
+    await placeToken(sceneId, { kind: "criatura", id: r.ok ? r.ids[0]! : "" }, master, 1, 1);
     expect(await startCombat(sceneId, master)).toEqual({ ok: true });
   });
 });
@@ -125,7 +125,7 @@ describe("turno de criatura", () => {
     await startCombat(sceneId, master);
     const r = await addCreatures(tableId, master, "servo-erguido", 1);
     const late = r.ok ? r.ids[0]! : "";
-    await placeCreatureToken(sceneId, late, master, 3, 3);
+    await placeToken(sceneId, { kind: "criatura", id: late }, master, 3, 3);
     expect(await endTurn(sceneId, player, { round: 1, entry: { tipo: "personagem", id: character } })).toEqual({ ok: true });
     const state = (await combat(sceneId))!;
     expect(state.round).toBe(2);

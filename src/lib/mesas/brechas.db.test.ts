@@ -202,15 +202,15 @@ describe("ex-membro não age mais", () => {
     await db.insert(gameTableMembers).values({ tableId: mesa, userId: player });
     const cena = (await db.select({ id: scenes.id }).from(scenes).where(eq(scenes.tableId, mesa)))[0]!.id;
     const id = await newCharacter(player, mesa);
-    expect(await placeToken(cena, id, player, 1, 1)).toBe(true);
+    expect((await placeToken(cena, { kind: "personagem", id: id }, player, 1, 1)).ok).toBe(true);
     expect((await startCombat(cena, master)).ok).toBe(true); // a vez é do personagem do jogador
     const note = await createInfo(mesa, player, { kind: "note", name: "minha", description: "x", imageUrl: null });
 
     const viewed = seenTurn((await db.select({ s: combats.state }).from(combats).where(eq(combats.sceneId, cena)))[0]!.s)!;
     expect(await leaveTable(mesa, player)).toBe("left");
     expect((await endTurn(cena, player, viewed)).ok).toBe(false);
-    expect(await placeToken(cena, id, player, 2, 2)).toBe(false);
-    expect(await removeToken(cena, id, player)).toBe(false);
+    expect((await placeToken(cena, { kind: "personagem", id: id }, player, 2, 2)).ok).toBe(false);
+    expect((await removeToken(cena, { kind: "personagem", id: id }, player)).ok).toBe(false);
     expect((await updateCharacterState(id, player, { marks: [1, 0, 0, 0, 0, 0] })).ok).toBe(false);
     expect((await updateCharacterDetails(id, player, { ...details, name: `${TAG} outro` })).ok).toBe(false);
     expect((await createCharacterNote(id, player, { title: "a", content: "b" })).ok).toBe(false);
@@ -225,7 +225,7 @@ describe("ex-membro não age mais", () => {
     expect(await updateInfo(note!.id, player, { name: "mudou", description: "y" })).toBeNull();
     expect(await deleteInfo(note!.id, player)).toBeNull();
     // o personagem dele continua na mesa, e o Mestre continua mexendo
-    expect(await placeToken(cena, id, master, 3, 3)).toBe(true);
+    expect((await placeToken(cena, { kind: "personagem", id: id }, master, 3, 3)).ok).toBe(true);
     expect((await endTurn(cena, master, viewed)).ok).toBe(true);
   });
 
@@ -391,5 +391,56 @@ describe("Storage: reserva de imagem de criatura (teto por mesa, 0043)", () => {
     const mesa = await newTable(master, `${TAG} reserva fora`);
     await expect(db.insert(creatureImageReservations).values({ tableId: mesa, path: `${randomUUID()}/criaturas/${randomUUID()}` })).rejects.toThrow();
     await expect(db.insert(creatureImageReservations).values({ tableId: mesa, path: `${mesa}/${randomUUID()}/image` })).rejects.toThrow();
+  });
+});
+
+describe("em combate, só o Mestre põe e tira token; o jogador move o seu e só gasta ações (A8)", () => {
+  const pc = (id: string) => ({ kind: "personagem" as const, id });
+  let boss = ""; // Mestre só deste bloco: o do arquivo já chegou ao limite de 10 mesas
+  beforeAll(async () => {
+    boss = await createTestUser(`${TAG} Mestre A8`);
+  });
+  async function battle(name: string) {
+    const mesa = await newTable(boss, `${TAG} ${name}`);
+    await db.insert(gameTableMembers).values({ tableId: mesa, userId: player });
+    const cena = (await db.select({ id: scenes.id }).from(scenes).where(eq(scenes.tableId, mesa)))[0]!.id;
+    const hero = await newCharacter(player, mesa);
+    expect(await placeToken(cena, pc(hero), player, 1, 1)).toEqual({ ok: true });
+    expect((await startCombat(cena, boss)).ok).toBe(true);
+    return { mesa, cena, hero };
+  }
+
+  it("o jogador move o próprio token, mas não põe outro nem tira; o Mestre põe e tira", async () => {
+    const { mesa, cena, hero } = await battle("A8 tokens");
+    const spare = await newCharacter(player, mesa);
+    expect(await placeToken(cena, pc(hero), player, 2, 1)).toEqual({ ok: true }); // mover o seu: livre até a fatia 2
+    expect(await placeToken(cena, pc(spare), player, 3, 3)).toEqual({ ok: false, error: "Em combate, só o Mestre põe um token no mapa." });
+    expect(await removeToken(cena, pc(hero), player)).toEqual({ ok: false, error: "Em combate, só o Mestre tira um token do mapa." });
+    expect(await db.select().from(tokens).where(eq(tokens.sceneId, cena))).toHaveLength(1);
+    expect(await placeToken(cena, pc(spare), boss, 3, 3)).toEqual({ ok: true });
+    expect(await removeToken(cena, pc(spare), boss)).toEqual({ ok: true });
+  });
+
+  it("recusas dizem o motivo: fora do tabuleiro, criatura (só o Mestre) e personagem de outro", async () => {
+    const mesa = await newTable(boss, `${TAG} A8 mensagens`);
+    await db.insert(gameTableMembers).values({ tableId: mesa, userId: player });
+    const cena = (await db.select({ id: scenes.id }).from(scenes).where(eq(scenes.tableId, mesa)))[0]!.id;
+    const mine = await newCharacter(player, mesa);
+    const others = await newCharacter(boss, mesa);
+    expect(await placeToken(cena, pc(mine), player, 999, 0)).toEqual({ ok: false, error: "Essa casa fica fora do tabuleiro." });
+    expect(await placeToken(cena, pc(others), player, 1, 1)).toEqual({ ok: false, error: "Só o dono do personagem ou o Mestre mexe neste token." });
+    expect(await placeToken(cena, { kind: "criatura", id: randomUUID() }, player, 1, 1)).toEqual({ ok: false, error: "Só o Mestre mexe nas criaturas." });
+    expect(await removeToken(cena, { kind: "criatura", id: randomUUID() }, player)).toEqual({ ok: false, error: "Só o Mestre mexe nas criaturas." });
+  });
+
+  it("o jogador gasta ações, mas só o Mestre devolve uma ação gasta; fora de combate, o jogador ajusta à vontade", async () => {
+    const { mesa, hero } = await battle("A8 ações");
+    expect((await updateCharacterState(hero, player, { actionsUsed: ["quick"] })).ok).toBe(true);
+    expect(await updateCharacterState(hero, player, { actionsUsed: [] })).toEqual({ ok: false, errors: ["Em combate, só o Mestre devolve uma ação gasta."] });
+    expect((await updateCharacterState(hero, player, { actionsUsed: ["quick", "quick"] })).ok).toBe(true);
+    expect((await updateCharacterState(hero, boss, { actionsUsed: [] })).ok).toBe(true);
+    const free = await newCharacter(player, mesa); // fora do combate (não está no mapa)
+    expect((await updateCharacterState(free, player, { actionsUsed: ["quick"] })).ok).toBe(true);
+    expect((await updateCharacterState(free, player, { actionsUsed: [] })).ok).toBe(true);
   });
 });

@@ -9,7 +9,7 @@ import { createTestUser, deleteTestUsers } from "@/test/users";
 import { LIMITS } from "./limits";
 import { createTable, leaveTable } from "./queries";
 import { addCreatures, bestiary, creatureSheet, creatureWindowSheet, listCreatures, removeCreature, setCreatureDamage, setCreatureHidden, setCreatureImage, removeCreatureImage, bulkCreatures } from "./creatures";
-import { placeCreatureToken, placeToken, removeCreatureToken, sceneView } from "./tokens";
+import { placeToken, removeToken, sceneView } from "./tokens";
 
 let master = "";
 let player = "";
@@ -190,9 +190,9 @@ describe("permissões", () => {
 describe("criatura no mapa", () => {
   it("só o Mestre coloca, move e tira; oculta não chega ao jogador (nem id, nem nome, nem casa); revelar sobe a versão", async () => {
     const [id] = await add("thrullg");
-    expect(await placeCreatureToken(sceneId, id!, player, 4, 4)).toBe(false);
+    expect((await placeToken(sceneId, { kind: "criatura", id: id! }, player, 4, 4)).ok).toBe(false);
     let v = await version();
-    expect(await placeCreatureToken(sceneId, id!, master, 4, 4)).toBe(true);
+    expect((await placeToken(sceneId, { kind: "criatura", id: id! }, master, 4, 4)).ok).toBe(true);
     expect(await version()).toBe(++v);
     const label = (await listCreatures(tableId, master))!.find((x) => x.id === id)!.label;
 
@@ -208,7 +208,7 @@ describe("criatura no mapa", () => {
     expect(await version()).toBe(++v);
     expect((await sceneView(sceneId, player))!.tokens.find((t) => t.instanceId === id)).toMatchObject({ kind: "criatura", name: label, x: 4, y: 4, hidden: false });
 
-    expect(await placeCreatureToken(sceneId, id!, master, 5, 4)).toBe(true); // mover
+    expect((await placeToken(sceneId, { kind: "criatura", id: id! }, master, 5, 4)).ok).toBe(true); // mover
     expect(await version()).toBe(++v);
     expect(await setCreatureHidden(id!, master, true)).toEqual({ ok: true }); // ocultar de novo: some para o jogador
     expect(await version()).toBe(++v);
@@ -216,25 +216,25 @@ describe("criatura no mapa", () => {
     expect(await setCreatureDamage(id!, master, { marks: [1, 0, 0, 0, 0, 0] })).toEqual({ ok: true }); // dano não avisa ninguém
     expect(await version()).toBe(v);
 
-    expect(await removeCreatureToken(sceneId, id!, player)).toBe(false);
-    expect(await removeCreatureToken(sceneId, id!, master)).toBe(true);
+    expect((await removeToken(sceneId, { kind: "criatura", id: id! }, player)).ok).toBe(false);
+    expect((await removeToken(sceneId, { kind: "criatura", id: id! }, master)).ok).toBe(true);
     expect(await version()).toBe(++v);
     expect((await sceneView(sceneId, master))!.tokens.some((t) => t.instanceId === id)).toBe(false);
   });
 
   it("casa fora do tabuleiro, cena de outra mesa e Mestre de outra mesa são recusados", async () => {
     const [id] = await add("mawg-escavador");
-    expect(await placeCreatureToken(sceneId, id!, master, 999, 0)).toBe(false);
+    expect((await placeToken(sceneId, { kind: "criatura", id: id! }, master, 999, 0)).ok).toBe(false);
     const other = await newTable(otherMaster);
     const otherScene = (await db.select({ id: scenes.id }).from(scenes).where(eq(scenes.tableId, other)))[0]!.id;
-    expect(await placeCreatureToken(otherScene, id!, otherMaster, 1, 1)).toBe(false);
-    expect(await placeCreatureToken(otherScene, id!, master, 1, 1)).toBe(false);
-    expect(await placeCreatureToken(sceneId, id!, otherMaster, 1, 1)).toBe(false);
+    expect((await placeToken(otherScene, { kind: "criatura", id: id! }, otherMaster, 1, 1)).ok).toBe(false);
+    expect((await placeToken(otherScene, { kind: "criatura", id: id! }, master, 1, 1)).ok).toBe(false);
+    expect((await placeToken(sceneId, { kind: "criatura", id: id! }, otherMaster, 1, 1)).ok).toBe(false);
   });
 
   it("apagar a criatura tira o token do mapa e sobe a versão", async () => {
     const [id] = await add("servo-erguido");
-    await placeCreatureToken(sceneId, id!, master, 7, 7);
+    await placeToken(sceneId, { kind: "criatura", id: id! }, master, 7, 7);
     const v = await version();
     await removeCreature(id!, master);
     expect(await version()).toBe(v + 1);
@@ -252,9 +252,9 @@ describe("criatura no mapa", () => {
       );
     expect(await fails({ sceneId, x: 1, y: 1 })).toBe(true);
     expect(await fails({ sceneId, characterId: ch!.id, instanceId: id!, x: 1, y: 1 })).toBe(true);
-    expect(await placeCreatureToken(sceneId, id!, master, 1, 1)).toBe(true);
+    expect((await placeToken(sceneId, { kind: "criatura", id: id! }, master, 1, 1)).ok).toBe(true);
     expect(await fails({ sceneId, instanceId: id!, x: 2, y: 2 })).toBe(true); // a mesma criatura duas vezes na cena
-    expect(await placeToken(sceneId, ch!.id, player, 2, 2)).toBe(true); // personagem continua como antes
+    expect((await placeToken(sceneId, { kind: "personagem", id: ch!.id }, player, 2, 2)).ok).toBe(true); // personagem continua como antes
   });
 });
 
@@ -289,7 +289,7 @@ describe("imagem da criatura (por tipo, salva na mesa)", () => {
   it("mapa: oculta não manda imagem nem número ao jogador; revelada manda; versão sobe só com token revelado", async () => {
     const kind = "dregg-instiga-dor";
     const [id] = await add(kind);
-    expect(await placeCreatureToken(sceneId, id!, master, 6, 6)).toBe(true);
+    expect((await placeToken(sceneId, { kind: "criatura", id: id! }, master, 6, 6)).ok).toBe(true);
     let v = await version();
     expect(await setCreatureImage(tableId, master, kind, url("d1"), "d1")).toMatchObject({ ok: true });
     expect(await version()).toBe(v); // só oculta no mapa: ninguém é avisado
@@ -306,14 +306,14 @@ describe("imagem da criatura (por tipo, salva na mesa)", () => {
     expect((await sceneView(sceneId, player))!.tokens.find((t) => t.instanceId === id)!.imageUrl).toBe(url("d2"));
     // personagem não tem número
     const [ch] = await db.insert(characters).values({ tableId, ownerId: player, name: `${TAG} n`, choices: {}, details: {} }).returning({ id: characters.id });
-    await placeToken(sceneId, ch!.id, player, 3, 3);
+    await placeToken(sceneId, { kind: "personagem", id: ch!.id }, player, 3, 3);
     expect((await sceneView(sceneId, player))!.tokens.find((t) => t.characterId === ch!.id)!.number).toBeNull();
   });
 
   it("remover: só o Mestre; devolve o arquivo para apagar; sem imagem não dá erro; lista e token voltam ao disco simples", async () => {
     const kind = "humano-arcanista";
     const [id] = await add(kind);
-    expect(await placeCreatureToken(sceneId, id!, master, 8, 8)).toBe(true);
+    expect((await placeToken(sceneId, { kind: "criatura", id: id! }, master, 8, 8)).ok).toBe(true);
     await setCreatureHidden(id!, master, false);
     await setCreatureImage(tableId, master, kind, url("arc"), "arc");
     const ex = await createTestUser(`${TAG} Ex imagem`);
@@ -334,7 +334,7 @@ describe("imagem da criatura (por tipo, salva na mesa)", () => {
   it("remover a imagem de um tipo só oculto não avisa os jogadores", async () => {
     const kind = "humano-ladrao";
     const [id] = await add(kind);
-    await placeCreatureToken(sceneId, id!, master, 8, 9);
+    await placeToken(sceneId, { kind: "criatura", id: id! }, master, 8, 9);
     await setCreatureImage(tableId, master, kind, url("l"), "l");
     const v = await version();
     expect(await removeCreatureImage(tableId, master, kind)).toMatchObject({ ok: true });
@@ -359,7 +359,7 @@ describe("ações em lote (aba Mestre: apagar, revelar, ocultar várias)", () =>
     const scene = (await db.select({ id: scenes.id }).from(scenes).where(eq(scenes.tableId, mesa)))[0]!.id;
     const ids = await add(slug, Math.min(n, 10), mesa);
     while (ids.length < n) ids.push(...(await add(slug, Math.min(n - ids.length, 10), mesa)));
-    for (const [i, id] of ids.entries()) expect(await placeCreatureToken(scene, id, master, i % 10, Math.floor(i / 10))).toBe(true);
+    for (const [i, id] of ids.entries()) expect((await placeToken(scene, { kind: "criatura", id: id }, master, i % 10, Math.floor(i / 10))).ok).toBe(true);
     return { mesa, scene, ids };
   }
   const count = async (mesa: string) =>
