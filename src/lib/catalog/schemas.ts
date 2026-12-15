@@ -219,6 +219,64 @@ export const EQUIPMENT_CATEGORIES = {
 } as const;
 export type EquipmentCategory = keyof typeof EQUIPMENT_CATEGORIES;
 
+// ---------- Números de armas, armaduras e acessórios (Cap. 6) ----------
+// Só números e marcas (sem texto do livro). Distâncias em polegadas (1″ = 2 m); o alcance extremo do livro vem em metros.
+
+const int = z.number().int();
+/** Valor único ou [uma mão, duas mãos] (o livro imprime "–1 (uma mão), 0 (duas mãos)"). */
+const byGrip = z.union([int, z.tuple([int, int])]);
+export const AMMO_TYPES = ["leve", "pesada", "carga", "escopeta", "bala-runica", "flecha", "flecha-grande", "virote", "arpao", "projetil-ogrun", "funda"] as const;
+const weaponMode = z
+  .object({
+    /** Nome do modo quando a arma tem mais de um (ex.: "corpo-a-corpo", "montado"). */
+    label: z.string().optional(),
+    mode: z.enum(["melee", "ranged", "thrown"]),
+    skill: slug,
+    attackMod: byGrip,
+    /** null: sem dano (granadas de efeito). */
+    pod: z.union([int, z.tuple([int, int])]).nullable(),
+    /** Arremesso: POD + FOR do arremessador (no corpo-a-corpo a FOR sempre soma, p. 247). */
+    addStrength: z.literal(true).optional(),
+    hands: z.union([z.literal(1), z.literal(2), z.literal("1ou2")]),
+    strengthMin: int.optional(),
+    /** FOR mínima só para usar com uma mão. */
+    strengthMinOneHand: int.optional(),
+    /** Alcance (2″); "twoHands" = só usada com as duas mãos. */
+    reach: z.union([z.literal(true), z.literal("twoHands")]).optional(),
+    range: z.object({ effective: int, extreme: int.nullable() }).strict().optional(),
+    /** Rajada (RJ) em polegadas, no lugar do alcance (escopeta). */
+    spray: int.optional(),
+    aoe: int.optional(),
+    ammo: z
+      .object({ type: z.enum(AMMO_TYPES), capacity: int.positive(), reload: z.enum(["quick", "full"]), magazine: z.enum(["disco", "pente"]).optional() })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export const GEAR_KINDS = ["aljava", "bandoleira-de-municao", "bandoleira-de-granadeiro", "cinto-para-arma", "coldre-de-pulso"] as const;
+const equipmentStats = z
+  .object({
+    armor: z.object({ vel: int, def: int, arm: int }).strict().optional(),
+    weapon: z.array(weaponMode).min(1).optional(),
+    /** +1 ARM por nível de Escudo contra o arco frontal, quando na mão (p. 248). */
+    shield: z.literal(true).optional(),
+    /** Granada: consumida ao arremessar; puxar o pino é ação rápida (p. 201). */
+    grenade: z.literal(true).optional(),
+    /** Sacar sem ação rápida (lâmina retrátil, p. 250). */
+    drawFree: z.literal(true).optional(),
+    /** Acessório que muda o custo de sacar ou recarregar (p. 264). */
+    gear: z.enum(GEAR_KINDS).optional(),
+    /** Itens que o acessório comporta (coldre de pulso). */
+    fits: z.array(slug).optional(),
+    /** Não pode ser usado com armadura (avental de alquimista, p. 265). */
+    noArmor: z.literal(true).optional(),
+    /** Pacote de munição: tipos aceitos e tiros por unidade. */
+    ammo: z.object({ types: z.array(z.enum(AMMO_TYPES)).min(1), rounds: int.positive() }).strict().optional(),
+  })
+  .strict();
+export type WeaponMode = z.infer<typeof weaponMode>;
+export type EquipmentStats = z.infer<typeof equipmentStats>;
+
 /** Item da Lista de Preços. Preço em coroas de ouro (CO). */
 export const equipmentSchema = z
   .object({
@@ -232,6 +290,7 @@ export const equipmentSchema = z
     /** Campos do livro na ordem impressa (Perícia, POD, Modificador de ARM, Descrição, Regras Especiais…). Sem = só na Lista de Preços. */
     details: z.array(z.object({ label: z.string(), text: z.string() }).strict()).nullish(),
     sourcePage: z.number().int().nullish(),
+    stats: equipmentStats.nullish(),
   })
   .strict();
 

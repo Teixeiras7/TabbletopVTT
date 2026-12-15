@@ -5,7 +5,14 @@
     "category": "armaduras",
     "price": 60,
     "armorType": "Leve",
-    "sourcePage": 245
+    "sourcePage": 245,
+    "stats": {
+      "armor": {
+        "vel": 0,
+        "def": -1,
+        "arm": 6
+      }
+    }
   },
   {
     "slug": "armadura-de-couro",
@@ -13,7 +20,14 @@
     "category": "armaduras",
     "price": 30,
     "armorType": "Leve",
-    "sourcePage": 245
+    "sourcePage": 245,
+    "stats": {
+      "armor": {
+        "vel": 0,
+        "def": -1,
+        "arm": 5
+      }
+    }
   },
   {
     "slug": "couro-de-alquimista",
@@ -21,7 +35,14 @@
     "category": "armaduras",
     "price": 50,
     "armorType": "Leve",
-    "sourcePage": 245
+    "sourcePage": 245,
+    "stats": {
+      "armor": {
+        "vel": 0,
+        "def": -1,
+        "arm": 5
+      }
+    }
   },
   {
     "slug": "sobretudo-blindado",
@@ -29,7 +50,14 @@
     "category": "armaduras",
     "price": 25,
     "armorType": "Leve",
-    "sourcePage": 246
+    "sourcePage": 246,
+    "stats": {
+      "armor": {
+        "vel": 0,
+        "def": -1,
+        "arm": 5
+      }
+    }
   },
   {
     "slug": "armadura-de-infantaria",
@@ -37,7 +65,14 @@
     "category": "armaduras",
     "price": 85,
     "armorType": "Média",
-    "sourcePage": 246
+    "sourcePage": 246,
+    "stats": {
+      "armor": {
+        "vel": 0,
+        "def": -2,
+        "arm": 7
+      }
+    }
   },
   {
     "slug": "armadura-sob-medida",
@@ -45,7 +80,14 @@
     "category": "armaduras",
     "price": 130,
     "armorType": "Média",
-    "sourcePage": 246
+    "sourcePage": 246,
+    "stats": {
+      "armor": {
+        "vel": 0,
+        "def": -1,
+        "arm": 7
+      }
+    }
   },
   {
     "slug": "cota-de-malha",
@@ -53,7 +95,14 @@
     "category": "armaduras",
     "price": 75,
     "armorType": "Média",
-    "sourcePage": 246
+    "sourcePage": 246,
+    "stats": {
+      "armor": {
+        "vel": 0,
+        "def": -2,
+        "arm": 7
+      }
+    }
   },
   {
     "slug": "armadura-completa",
@@ -61,7 +110,14 @@
     "category": "armaduras",
     "price": 100,
     "armorType": "Pesada",
-    "sourcePage": 246
+    "sourcePage": 246,
+    "stats": {
+      "armor": {
+        "vel": -1,
+        "def": -3,
+        "arm": 8
+      }
+    }
   },
   {
     "slug": "armadura-de-lamina-tempestuosa",
@@ -69,161 +125,484 @@
     "category": "armaduras",
     "price": 225,
     "armorType": "Pesada",
-    "sourcePage": 246
+    "sourcePage": 246,
+    "stats": {
+      "armor": {
+        "vel": -2,
+        "def": -3,
+        "arm": 9
+      }
+    }
   },
   {
     "slug": "adaga",
     "name": "Adaga",
     "category": "armas-corpo-a-corpo",
     "price": 5,
-    "sourcePage": 247
+    "sourcePage": 247,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": 1,
+          "pod": 1,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "alabarda",
     "name": "Alabarda",
     "category": "armas-corpo-a-corpo",
     "price": 25,
-    "sourcePage": 247
+    "sourcePage": 247,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": [
+            -1,
+            0
+          ],
+          "pod": [
+            4,
+            5
+          ],
+          "hands": "1ou2",
+          "reach": true
+        }
+      ]
+    }
   },
   {
     "slug": "alfanje",
     "name": "Alfanje",
     "category": "armas-corpo-a-corpo",
     "price": 15,
-    "sourcePage": 247
+    "sourcePage": 247,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 4,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "baioneta",
     "name": "Baioneta",
     "category": "armas-corpo-a-corpo",
     "price": 5,
-    "sourcePage": 247
+    "sourcePage": 247,
+    "stats": {
+      "weapon": [
+        {
+          "label": "adaga ou arma menor que fuzil",
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 2,
+          "hands": 1
+        },
+        {
+          "label": "presa a um fuzil",
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": -1,
+          "pod": 3,
+          "hands": 2,
+          "reach": true
+        }
+      ]
+    }
   },
   {
     "slug": "bengala-espada",
     "name": "Bengala-espada",
     "category": "armas-corpo-a-corpo",
     "price": 15,
-    "sourcePage": 247
+    "sourcePage": 247,
+    "stats": {
+      "weapon": [
+        {
+          "label": "sacada",
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": 0,
+          "pod": 2,
+          "hands": 1
+        },
+        {
+          "label": "como bengala",
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": 0,
+          "pod": 0,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "cajado",
     "name": "Cajado",
     "category": "armas-corpo-a-corpo",
     "price": 5,
-    "sourcePage": 247
+    "sourcePage": 247,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": 0,
+          "pod": 3,
+          "hands": 2,
+          "reach": true
+        }
+      ]
+    }
   },
   {
     "slug": "cajado-de-batalha",
     "name": "Cajado de batalha",
     "category": "armas-corpo-a-corpo",
     "price": 12,
-    "sourcePage": 247
+    "sourcePage": 247,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": 0,
+          "pod": 4,
+          "hands": 2,
+          "reach": true
+        }
+      ]
+    }
   },
   {
     "slug": "clava",
     "name": "Clava",
     "category": "armas-corpo-a-corpo",
     "price": 3,
-    "sourcePage": 248
+    "sourcePage": 248,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": 0,
+          "pod": 2,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "clava-cravejada",
     "name": "Clava cravejada",
     "category": "armas-corpo-a-corpo",
     "price": 6,
-    "sourcePage": 248
+    "sourcePage": 248,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": 1,
+          "pod": 4,
+          "hands": 1,
+          "strengthMin": 5
+        }
+      ]
+    }
   },
   {
     "slug": "claymore-nyss",
     "name": "Claymore nyss",
     "category": "armas-corpo-a-corpo",
     "price": 30,
-    "sourcePage": 248
+    "sourcePage": 248,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": 0,
+          "pod": 6,
+          "hands": 2
+        }
+      ]
+    }
   },
   {
     "slug": "escudo",
     "name": "Escudo",
     "category": "armas-corpo-a-corpo",
     "price": 20,
-    "sourcePage": 248
+    "sourcePage": 248,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "escudo",
+          "attackMod": 0,
+          "pod": 0,
+          "hands": 1
+        }
+      ],
+      "shield": true
+    }
   },
   {
     "slug": "escudo-de-combate",
     "name": "Escudo de combate",
     "category": "armas-corpo-a-corpo",
     "price": 35,
-    "sourcePage": 248
+    "sourcePage": 248,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "escudo",
+          "attackMod": -1,
+          "pod": 3,
+          "hands": 1
+        }
+      ],
+      "shield": true
+    }
   },
   {
     "slug": "espada",
     "name": "Espada",
     "category": "armas-corpo-a-corpo",
     "price": 12,
-    "sourcePage": 249
+    "sourcePage": 249,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": 0,
+          "pod": 3,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "espada-de-trincheira",
     "name": "Espada de trincheira",
     "category": "armas-corpo-a-corpo",
     "price": 15,
-    "sourcePage": 249
+    "sourcePage": 249,
+    "stats": {
+      "weapon": [
+        {
+          "label": "espada",
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 4,
+          "hands": 1
+        },
+        {
+          "label": "esmaga-crânios",
+          "mode": "melee",
+          "skill": "combate-desarmado",
+          "attackMod": -1,
+          "pod": 2,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "espada-larga",
     "name": "Espada larga",
     "category": "armas-corpo-a-corpo",
     "price": 20,
-    "sourcePage": 249
+    "sourcePage": 249,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": 0,
+          "pod": 6,
+          "hands": 2,
+          "reach": true
+        }
+      ]
+    }
   },
   {
     "slug": "faca-de-trincheira",
     "name": "Faca de trincheira",
     "category": "armas-corpo-a-corpo",
     "price": 10,
-    "sourcePage": 249
+    "sourcePage": 249,
+    "stats": {
+      "weapon": [
+        {
+          "label": "faca",
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": 0,
+          "pod": 2,
+          "hands": 1
+        },
+        {
+          "label": "esmaga-crânios",
+          "mode": "melee",
+          "skill": "combate-desarmado",
+          "attackMod": -1,
+          "pod": 2,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "florete",
     "name": "Florete",
     "category": "armas-corpo-a-corpo",
     "price": 15,
-    "sourcePage": 249
+    "sourcePage": 249,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": 0,
+          "pod": 2,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "kopis",
     "name": "Kopis",
     "category": "armas-corpo-a-corpo",
     "price": 15,
-    "sourcePage": 249
+    "sourcePage": 249,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 3,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "lamina-de-batalha-caspiana",
     "name": "Lâmina de batalha caspiana",
     "category": "armas-corpo-a-corpo",
     "price": 20,
-    "sourcePage": 249
+    "sourcePage": 249,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": [
+            -1,
+            0
+          ],
+          "pod": [
+            4,
+            6
+          ],
+          "hands": "1ou2",
+          "strengthMinOneHand": 5
+        }
+      ]
+    }
   },
   {
     "slug": "lamina-do-assassino",
     "name": "Lâmina do assassino",
     "category": "armas-corpo-a-corpo",
     "price": 10,
-    "sourcePage": 250
+    "sourcePage": 250,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 4,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "lamina-retratil",
     "name": "Lâmina retrátil",
     "category": "armas-corpo-a-corpo",
     "price": 12,
-    "sourcePage": 250
+    "sourcePage": 250,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": 0,
+          "pod": 1,
+          "hands": 1
+        }
+      ],
+      "drawFree": true
+    }
   },
   {
     "slug": "lanca-explosiva",
     "name": "Lança explosiva",
     "category": "armas-corpo-a-corpo",
     "price": 50,
-    "sourcePage": 250
+    "sourcePage": 250,
+    "stats": {
+      "weapon": [
+        {
+          "label": "ponta explosiva",
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": -2,
+          "pod": 7,
+          "hands": "1ou2",
+          "strengthMinOneHand": 6,
+          "reach": true
+        },
+        {
+          "label": "ponta de lança",
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": -2,
+          "pod": [
+            4,
+            5
+          ],
+          "hands": "1ou2",
+          "strengthMinOneHand": 6,
+          "reach": true
+        }
+      ]
+    }
   },
   {
     "slug": "lanca-explosiva-ponta-de-lanca",
@@ -244,383 +623,1365 @@
     "name": "Lança",
     "category": "armas-corpo-a-corpo",
     "price": 15,
-    "sourcePage": 250
+    "sourcePage": 250,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": -1,
+          "pod": [
+            4,
+            5
+          ],
+          "hands": "1ou2",
+          "reach": "twoHands"
+        }
+      ]
+    }
   },
   {
     "slug": "lanca-de-cavalaria",
     "name": "Lança de cavalaria",
     "category": "armas-corpo-a-corpo",
     "price": 15,
-    "sourcePage": 251
+    "sourcePage": 251,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "lanca",
+          "attackMod": 0,
+          "pod": 8,
+          "hands": 1,
+          "strengthMin": 5,
+          "reach": true
+        }
+      ]
+    }
   },
   {
     "slug": "maca",
     "name": "Maça",
     "category": "armas-corpo-a-corpo",
     "price": 15,
-    "sourcePage": 251
+    "sourcePage": 251,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 4,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "machado",
     "name": "Machado",
     "category": "armas-corpo-a-corpo",
     "price": 8,
-    "sourcePage": 251
+    "sourcePage": 251,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": 0,
+          "pod": 3,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "machado-de-cavalaria",
     "name": "Machado de cavalaria",
     "category": "armas-corpo-a-corpo",
     "price": 20,
-    "sourcePage": 251
+    "sourcePage": 251,
+    "stats": {
+      "weapon": [
+        {
+          "label": "a pé",
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 3,
+          "hands": 1,
+          "reach": true
+        },
+        {
+          "label": "montado",
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": 0,
+          "pod": 5,
+          "hands": 1,
+          "reach": true
+        }
+      ]
+    }
   },
   {
     "slug": "machado-grande",
     "name": "Machado grande",
     "category": "armas-corpo-a-corpo",
     "price": 25,
-    "sourcePage": 251
+    "sourcePage": 251,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": 0,
+          "pod": 6,
+          "hands": 2,
+          "strengthMin": 5
+        }
+      ]
+    }
   },
   {
     "slug": "machete-de-guerra-ogrun",
     "name": "Machete de guerra ogrun",
     "category": "armas-corpo-a-corpo",
     "price": 30,
-    "sourcePage": 252
+    "sourcePage": 252,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": -1,
+          "pod": 6,
+          "hands": 2,
+          "strengthMin": 6,
+          "reach": true
+        }
+      ]
+    }
   },
   {
     "slug": "malho",
     "name": "Malho",
     "category": "armas-corpo-a-corpo",
     "price": 20,
-    "sourcePage": 252
+    "sourcePage": 252,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": 0,
+          "pod": 6,
+          "hands": 2,
+          "strengthMin": 5
+        }
+      ]
+    }
   },
   {
     "slug": "mangual",
     "name": "Mangual",
     "category": "armas-corpo-a-corpo",
     "price": 15,
-    "sourcePage": 252
+    "sourcePage": 252,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 4,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "mangual-de-duas-maos",
     "name": "Mangual de duas mãos",
     "category": "armas-corpo-a-corpo",
     "price": 25,
-    "sourcePage": 252
+    "sourcePage": 252,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": -2,
+          "pod": 6,
+          "hands": 2,
+          "reach": true
+        }
+      ]
+    }
   },
   {
     "slug": "martelo-de-guerra",
     "name": "Martelo de guerra",
     "category": "armas-corpo-a-corpo",
     "price": 20,
-    "sourcePage": 252
+    "sourcePage": 252,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-grande",
+          "attackMod": -1,
+          "pod": 5,
+          "hands": "1ou2",
+          "strengthMinOneHand": 6
+        }
+      ]
+    }
   },
   {
     "slug": "picareta",
     "name": "Picareta",
     "category": "armas-corpo-a-corpo",
     "price": 15,
-    "sourcePage": 252
+    "sourcePage": 252,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 4,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "soqueiras",
     "name": "Soqueiras",
     "category": "armas-corpo-a-corpo",
     "price": 5,
-    "sourcePage": 253
+    "sourcePage": 253,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "melee",
+          "skill": "combate-desarmado",
+          "attackMod": 0,
+          "pod": 1,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "arco",
     "name": "Arco",
     "category": "armas-a-distancia",
     "price": 20,
-    "sourcePage": 254
+    "sourcePage": 254,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "arco",
+          "attackMod": 0,
+          "pod": 10,
+          "hands": 2,
+          "range": {
+            "effective": 10,
+            "extreme": 50
+          },
+          "ammo": {
+            "type": "flecha",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "arco-grande",
     "name": "Arco grande",
     "category": "armas-a-distancia",
     "price": 45,
-    "sourcePage": 254
+    "sourcePage": 254,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "arco",
+          "attackMod": 0,
+          "pod": 12,
+          "hands": 2,
+          "strengthMin": 6,
+          "range": {
+            "effective": 10,
+            "extreme": 50
+          },
+          "ammo": {
+            "type": "flecha-grande",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "arco-nyss",
     "name": "Arco nyss",
     "category": "armas-a-distancia",
     "price": 35,
-    "sourcePage": 254
+    "sourcePage": 254,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "arco",
+          "attackMod": 0,
+          "pod": 10,
+          "hands": 2,
+          "strengthMin": 5,
+          "range": {
+            "effective": 12,
+            "extreme": 60
+          },
+          "ammo": {
+            "type": "flecha",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "atirador-de-arpao",
     "name": "Atirador de arpão",
     "category": "armas-a-distancia",
     "price": 35,
-    "sourcePage": 255
+    "sourcePage": 255,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": -2,
+          "pod": 12,
+          "hands": 1,
+          "range": {
+            "effective": 10,
+            "extreme": 20
+          },
+          "ammo": {
+            "type": "arpao",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "azagaia",
     "name": "Azagaia",
     "category": "armas-a-distancia",
     "price": 5,
-    "sourcePage": 255
+    "sourcePage": 255,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": 3,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": null
+          },
+          "addStrength": true
+        }
+      ]
+    }
   },
   {
     "slug": "bacamarte",
     "name": "Bacamarte",
     "category": "armas-a-distancia",
     "price": 30,
-    "sourcePage": 255
+    "sourcePage": 255,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": [
+            -2,
+            -1
+          ],
+          "pod": 12,
+          "hands": "1ou2",
+          "range": {
+            "effective": 8,
+            "extreme": 40
+          },
+          "ammo": {
+            "type": "pesada",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "bengala-rynica",
     "name": "Bengala rynica",
     "category": "armas-a-distancia",
     "price": 40,
-    "sourcePage": 255
+    "sourcePage": 255,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": [
+            -2,
+            0
+          ],
+          "pod": 10,
+          "hands": "1ou2",
+          "range": {
+            "effective": 8,
+            "extreme": 40
+          },
+          "ammo": {
+            "type": "leve",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "besta",
     "name": "Besta",
     "category": "armas-a-distancia",
     "price": 20,
-    "sourcePage": 255
+    "sourcePage": 255,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "besta",
+          "attackMod": [
+            -2,
+            0
+          ],
+          "pod": 12,
+          "hands": "1ou2",
+          "range": {
+            "effective": 10,
+            "extreme": 50
+          },
+          "ammo": {
+            "type": "virote",
+            "capacity": 1,
+            "reload": "full"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "besta-de-repeticao",
     "name": "Besta de repetição",
     "category": "armas-a-distancia",
     "price": 30,
-    "sourcePage": 255
+    "sourcePage": 255,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "besta",
+          "attackMod": -1,
+          "pod": 10,
+          "hands": 2,
+          "range": {
+            "effective": 10,
+            "extreme": 50
+          },
+          "ammo": {
+            "type": "virote",
+            "capacity": 6,
+            "reload": "quick",
+            "magazine": "pente"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "boleadeiras",
     "name": "Boleadeiras",
     "category": "armas-a-distancia",
     "price": 5,
-    "sourcePage": 256
+    "sourcePage": 256,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": -2,
+          "pod": 0,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": null
+          },
+          "addStrength": true
+        }
+      ]
+    }
   },
   {
     "slug": "canhao-de-batalha-ogrun",
     "name": "Canhão de batalha ogrun",
     "category": "armas-a-distancia",
     "price": 85,
-    "sourcePage": 256
+    "sourcePage": 256,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": [
+            -2,
+            -1
+          ],
+          "pod": 12,
+          "hands": "1ou2",
+          "strengthMin": 6,
+          "aoe": 3,
+          "range": {
+            "effective": 12,
+            "extreme": 60
+          },
+          "ammo": {
+            "type": "projetil-ogrun",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "canhao-de-mao",
     "name": "Canhão de mão",
     "category": "armas-a-distancia",
     "price": 100,
-    "sourcePage": 256
+    "sourcePage": 256,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "pistola",
+          "attackMod": 0,
+          "pod": 12,
+          "hands": 1,
+          "range": {
+            "effective": 12,
+            "extreme": 60
+          },
+          "ammo": {
+            "type": "pesada",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "canhao-de-mao-duplo",
     "name": "Canhão de mão duplo",
     "category": "armas-a-distancia",
     "price": 250,
-    "sourcePage": 256
+    "sourcePage": 256,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "pistola",
+          "attackMod": 0,
+          "pod": 12,
+          "hands": 1,
+          "range": {
+            "effective": 12,
+            "extreme": 60
+          },
+          "ammo": {
+            "type": "pesada",
+            "capacity": 2,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "canhao-escudo",
     "name": "Canhão-escudo",
     "category": "armas-a-distancia",
     "price": 45,
-    "sourcePage": 257
+    "sourcePage": 257,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": -2,
+          "pod": 12,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": 40
+          },
+          "ammo": {
+            "type": "pesada",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ],
+      "shield": true
+    }
   },
   {
     "slug": "carabina",
     "name": "Carabina",
     "category": "armas-a-distancia",
     "price": 60,
-    "sourcePage": 257
+    "sourcePage": 257,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": 0,
+          "pod": 10,
+          "hands": 1,
+          "range": {
+            "effective": 10,
+            "extreme": 50
+          },
+          "ammo": {
+            "type": "leve",
+            "capacity": 5,
+            "reload": "quick",
+            "magazine": "disco"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "carabina-radcliffe",
     "name": "Carabina Radcliffe",
     "category": "armas-a-distancia",
     "price": 250,
-    "sourcePage": 257
+    "sourcePage": 257,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": [
+            -2,
+            0
+          ],
+          "pod": 11,
+          "hands": "1ou2",
+          "range": {
+            "effective": 13,
+            "extreme": 130
+          },
+          "ammo": {
+            "type": "pesada",
+            "capacity": 5,
+            "reload": "quick",
+            "magazine": "disco"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "escopeta",
     "name": "Escopeta",
     "category": "armas-a-distancia",
     "price": 40,
-    "sourcePage": 257
+    "sourcePage": 257,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": [
+            -2,
+            0
+          ],
+          "pod": 12,
+          "hands": "1ou2",
+          "spray": 8,
+          "ammo": {
+            "type": "escopeta",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "espada-canhao-de-repeticao",
     "name": "Espada-canhão de repetição",
     "category": "armas-a-distancia",
     "price": 100,
-    "sourcePage": 257
+    "sourcePage": 257,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": -1,
+          "pod": 10,
+          "hands": 1,
+          "range": {
+            "effective": 10,
+            "extreme": 50
+          },
+          "ammo": {
+            "type": "leve",
+            "capacity": 5,
+            "reload": "quick",
+            "magazine": "disco"
+          }
+        },
+        {
+          "label": "corpo-a-corpo",
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 3,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "espada-canhao-pesada",
     "name": "Espada-canhão pesada",
     "category": "armas-a-distancia",
     "price": 150,
-    "sourcePage": 258
+    "sourcePage": 258,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": -1,
+          "pod": 12,
+          "hands": 1,
+          "range": {
+            "effective": 10,
+            "extreme": 50
+          },
+          "ammo": {
+            "type": "pesada",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        },
+        {
+          "label": "corpo-a-corpo",
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 3,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "faca-de-arremesso",
     "name": "Faca de arremesso",
     "category": "armas-a-distancia",
     "price": 8,
-    "sourcePage": 258
+    "sourcePage": 258,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": 2,
+          "hands": 1,
+          "range": {
+            "effective": 6,
+            "extreme": null
+          },
+          "addStrength": true
+        }
+      ]
+    }
   },
   {
     "slug": "funda",
     "name": "Funda",
     "category": "armas-a-distancia",
     "price": 5,
-    "sourcePage": 258
+    "sourcePage": 258,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": -2,
+          "pod": 8,
+          "hands": 1,
+          "range": {
+            "effective": 10,
+            "extreme": null
+          },
+          "ammo": {
+            "type": "funda",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "fuzil-arcano",
     "name": "Fuzil arcano",
     "category": "armas-a-distancia",
     "price": 200,
-    "sourcePage": 259
+    "sourcePage": 259,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": [
+            -2,
+            0
+          ],
+          "pod": 10,
+          "hands": 2,
+          "range": {
+            "effective": 14,
+            "extreme": 70
+          },
+          "ammo": {
+            "type": "bala-runica",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "fuzil-de-repeticao",
     "name": "Fuzil de repetição",
     "category": "armas-a-distancia",
     "price": 80,
-    "sourcePage": 259
+    "sourcePage": 259,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": 0,
+          "pod": 10,
+          "hands": 2,
+          "range": {
+            "effective": 14,
+            "extreme": 70
+          },
+          "ammo": {
+            "type": "leve",
+            "capacity": 5,
+            "reload": "quick",
+            "magazine": "disco"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "fuzil-longo",
     "name": "Fuzil longo",
     "category": "armas-a-distancia",
     "price": 50,
-    "sourcePage": 259
+    "sourcePage": 259,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": 0,
+          "pod": 10,
+          "hands": 2,
+          "range": {
+            "effective": 14,
+            "extreme": 70
+          },
+          "ammo": {
+            "type": "leve",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "fuzil-militar",
     "name": "Fuzil militar",
     "category": "armas-a-distancia",
     "price": 45,
-    "sourcePage": 259
+    "sourcePage": 259,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": 0,
+          "pod": 11,
+          "hands": 2,
+          "range": {
+            "effective": 10,
+            "extreme": 50
+          },
+          "ammo": {
+            "type": "pesada",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "fuzil-pesado",
     "name": "Fuzil pesado",
     "category": "armas-a-distancia",
     "price": 120,
-    "sourcePage": 259
+    "sourcePage": 259,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": 0,
+          "pod": 12,
+          "hands": 2,
+          "range": {
+            "effective": 14,
+            "extreme": 70
+          },
+          "ammo": {
+            "type": "pesada",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "granada-de-concussao",
     "name": "Granada de concussão",
     "category": "armas-a-distancia",
     "price": 20,
-    "sourcePage": 260
+    "sourcePage": 260,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": null,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": null
+          },
+          "aoe": 3
+        }
+      ],
+      "grenade": true
+    }
   },
   {
     "slug": "granada-de-fumaca",
     "name": "Granada de fumaça",
     "category": "armas-a-distancia",
     "price": 5,
-    "sourcePage": 260
+    "sourcePage": 260,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": null,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": null
+          },
+          "aoe": 3
+        }
+      ],
+      "grenade": true
+    }
   },
   {
     "slug": "granada-de-gas-sufocante",
     "name": "Granada de gás sufocante",
     "category": "armas-a-distancia",
     "price": 20,
-    "sourcePage": 260
+    "sourcePage": 260,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": null,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": null
+          },
+          "aoe": 3
+        }
+      ],
+      "grenade": true
+    }
   },
   {
     "slug": "granada-explosiva",
     "name": "Granada explosiva",
     "category": "armas-a-distancia",
     "price": 10,
-    "sourcePage": 260
+    "sourcePage": 260,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": 12,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": null
+          },
+          "aoe": 3
+        }
+      ],
+      "grenade": true
+    }
   },
   {
     "slug": "machado-de-arremesso",
     "name": "Machado de arremesso",
     "category": "armas-a-distancia",
     "price": 12,
-    "sourcePage": 261
+    "sourcePage": 261,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": 3,
+          "hands": 1,
+          "range": {
+            "effective": 6,
+            "extreme": null
+          },
+          "addStrength": true
+        }
+      ]
+    }
   },
   {
     "slug": "machado-fuzil",
     "name": "Machado fuzil",
     "category": "armas-a-distancia",
     "price": 80,
-    "sourcePage": 261
+    "sourcePage": 261,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "fuzil",
+          "attackMod": -1,
+          "pod": 12,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": 40
+          },
+          "ammo": {
+            "type": "pesada",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        },
+        {
+          "label": "corpo-a-corpo",
+          "mode": "melee",
+          "skill": "arma-de-mao",
+          "attackMod": -1,
+          "pod": 3,
+          "hands": 1
+        }
+      ]
+    }
   },
   {
     "slug": "pistola",
     "name": "Pistola",
     "category": "armas-a-distancia",
     "price": 20,
-    "sourcePage": 261
+    "sourcePage": 261,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "pistola",
+          "attackMod": 0,
+          "pod": 10,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": 40
+          },
+          "ammo": {
+            "type": "leve",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "pistola-arcana",
     "name": "Pistola arcana",
     "category": "armas-a-distancia",
     "price": 150,
-    "sourcePage": 261
+    "sourcePage": 261,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "pistola",
+          "attackMod": 0,
+          "pod": 10,
+          "hands": 1,
+          "range": {
+            "effective": 10,
+            "extreme": 50
+          },
+          "ammo": {
+            "type": "bala-runica",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "pistola-bazuca",
     "name": "Pistola bazuca",
     "category": "armas-a-distancia",
     "price": 40,
-    "sourcePage": 262
+    "sourcePage": 262,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "pistola",
+          "attackMod": [
+            -2,
+            -1
+          ],
+          "pod": 14,
+          "hands": "1ou2",
+          "range": {
+            "effective": 4,
+            "extreme": null
+          },
+          "ammo": {
+            "type": "carga",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "pistola-de-negociacao",
     "name": "Pistola de negociação",
     "category": "armas-a-distancia",
     "price": 15,
-    "sourcePage": 262
+    "sourcePage": 262,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "pistola",
+          "attackMod": 1,
+          "pod": 8,
+          "hands": 1,
+          "range": {
+            "effective": 4,
+            "extreme": null
+          },
+          "ammo": {
+            "type": "leve",
+            "capacity": 1,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "pistola-de-repeticao",
     "name": "Pistola de repetição",
     "category": "armas-a-distancia",
     "price": 35,
-    "sourcePage": 263
+    "sourcePage": 263,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "pistola",
+          "attackMod": 0,
+          "pod": 10,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": 40
+          },
+          "ammo": {
+            "type": "leve",
+            "capacity": 5,
+            "reload": "quick",
+            "magazine": "disco"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "pistola-quadrangular",
     "name": "Pistola quadrangular",
     "category": "armas-a-distancia",
     "price": 200,
-    "sourcePage": 263
+    "sourcePage": 263,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "ranged",
+          "skill": "pistola",
+          "attackMod": -1,
+          "pod": 10,
+          "hands": 1,
+          "range": {
+            "effective": 10,
+            "extreme": 50
+          },
+          "ammo": {
+            "type": "leve",
+            "capacity": 4,
+            "reload": "quick"
+          }
+        }
+      ]
+    }
   },
   {
     "slug": "aljava",
     "name": "Aljava",
     "category": "municoes-e-acessorios",
     "price": 5,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "gear": "aljava"
+    }
   },
   {
     "slug": "arco-ou-besta-10-flechas-ou-virotes",
     "name": "Arco ou besta, 10 flechas ou virotes",
     "category": "municoes-e-acessorios",
-    "price": 1
+    "price": 1,
+    "stats": {
+      "ammo": {
+        "types": [
+          "flecha",
+          "virote"
+        ],
+        "rounds": 10
+      }
+    }
   },
   {
     "slug": "arco-grande-5-flechas",
     "name": "Arco grande, 5 flechas",
     "category": "municoes-e-acessorios",
-    "price": 1
+    "price": 1,
+    "stats": {
+      "ammo": {
+        "types": [
+          "flecha-grande"
+        ],
+        "rounds": 5
+      }
+    }
   },
   {
     "slug": "atirador-de-arpao-5-cargas",
     "name": "Atirador de arpão, 5 cargas",
     "category": "municoes-e-acessorios",
     "price": 1,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "ammo": {
+        "types": [
+          "arpao"
+        ],
+        "rounds": 5
+      }
+    }
   },
   {
     "slug": "atirador-de-arpao-arpao-adicional",
@@ -639,14 +2000,20 @@
     "name": "Bandoleira de granadeiro",
     "category": "municoes-e-acessorios",
     "price": 5,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "gear": "bandoleira-de-granadeiro"
+    }
   },
   {
     "slug": "bandoleira-de-municao",
     "name": "Bandoleira de munição",
     "category": "municoes-e-acessorios",
     "price": 5,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "gear": "bandoleira-de-municao"
+    }
   },
   {
     "slug": "besta-de-repeticao-pente",
@@ -665,14 +2032,25 @@
     "slug": "canhao-de-batalha-ogrun-1-projetil",
     "name": "Canhão de batalha ogrun, 1 projétil",
     "category": "municoes-e-acessorios",
-    "price": 3
+    "price": 3,
+    "stats": {
+      "ammo": {
+        "types": [
+          "projetil-ogrun"
+        ],
+        "rounds": 1
+      }
+    }
   },
   {
     "slug": "cinto-para-arma",
     "name": "Cinto para arma",
     "category": "municoes-e-acessorios",
     "price": 15,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "gear": "cinto-para-arma"
+    }
   },
   {
     "slug": "coldre",
@@ -685,7 +2063,15 @@
     "name": "Coldre de pulso",
     "category": "municoes-e-acessorios",
     "price": 15,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "gear": "coldre-de-pulso",
+      "fits": [
+        "adaga",
+        "pistola-de-negociacao",
+        "faca-de-arremesso"
+      ]
+    }
   },
   {
     "slug": "disco-de-municao",
@@ -698,20 +2084,46 @@
     "name": "Flechas ou virotes de escalada, 1 disparo",
     "category": "municoes-e-acessorios",
     "price": 1,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "ammo": {
+        "types": [
+          "flecha",
+          "virote"
+        ],
+        "rounds": 1
+      }
+    }
   },
   {
     "slug": "flechas-ou-virotes-explosivos-1-disparo",
     "name": "Flechas ou virotes explosivos, 1 disparo",
     "category": "municoes-e-acessorios",
     "price": 20,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "ammo": {
+        "types": [
+          "flecha",
+          "virote"
+        ],
+        "rounds": 1
+      }
+    }
   },
   {
     "slug": "funda-20-pedras",
     "name": "Funda, 20 pedras",
     "category": "municoes-e-acessorios",
-    "price": 1
+    "price": 1,
+    "stats": {
+      "ammo": {
+        "types": [
+          "funda"
+        ],
+        "rounds": 20
+      }
+    }
   },
   {
     "slug": "kit-de-armeiro",
@@ -732,62 +2144,134 @@
     "name": "Munição leve, revestimento de papel, 5 tiros",
     "category": "municoes-e-acessorios",
     "price": 2,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "ammo": {
+        "types": [
+          "leve"
+        ],
+        "rounds": 5
+      }
+    }
   },
   {
     "slug": "municao-leve-revestimento-de-metal-5-tiros",
     "name": "Munição leve, revestimento de metal, 5 tiros",
     "category": "municoes-e-acessorios",
     "price": 3,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "ammo": {
+        "types": [
+          "leve"
+        ],
+        "rounds": 5
+      }
+    }
   },
   {
     "slug": "municao-pesada-revestimento-de-papel-5-tiros",
     "name": "Munição pesada, revestimento de papel, 5 tiros",
     "category": "municoes-e-acessorios",
     "price": 3,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "ammo": {
+        "types": [
+          "pesada"
+        ],
+        "rounds": 5
+      }
+    }
   },
   {
     "slug": "municao-pesada-revestimento-de-metal-5-tiros",
     "name": "Munição pesada, revestimento de metal, 5 tiros",
     "category": "municoes-e-acessorios",
     "price": 4,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "ammo": {
+        "types": [
+          "pesada"
+        ],
+        "rounds": 5
+      }
+    }
   },
   {
     "slug": "municao-carga-revestimento-de-papel-1-tiro",
     "name": "Munição carga, revestimento de papel, 1 tiro",
     "category": "municoes-e-acessorios",
     "price": 1,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "ammo": {
+        "types": [
+          "carga"
+        ],
+        "rounds": 1
+      }
+    }
   },
   {
     "slug": "municao-carga-revestimento-de-metal-1-tiro",
     "name": "Munição carga, revestimento de metal, 1 tiro",
     "category": "municoes-e-acessorios",
     "price": 2,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "ammo": {
+        "types": [
+          "carga"
+        ],
+        "rounds": 1
+      }
+    }
   },
   {
     "slug": "municao-escopeta-revestimento-de-papel-1-tiro",
     "name": "Munição escopeta, revestimento de papel, 1 tiro",
     "category": "municoes-e-acessorios",
     "price": 1,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "ammo": {
+        "types": [
+          "escopeta"
+        ],
+        "rounds": 1
+      }
+    }
   },
   {
     "slug": "municao-escopeta-revestimento-de-metal-1-tiro",
     "name": "Munição escopeta, revestimento de metal, 1 tiro",
     "category": "municoes-e-acessorios",
     "price": 2,
-    "sourcePage": 264
+    "sourcePage": 264,
+    "stats": {
+      "ammo": {
+        "types": [
+          "escopeta"
+        ],
+        "rounds": 1
+      }
+    }
   },
   {
     "slug": "pistola-ou-fuzil-arcano-1-bala-runica",
     "name": "Pistola ou fuzil arcano, 1 bala rúnica",
     "category": "municoes-e-acessorios",
-    "price": 5
+    "price": 5,
+    "stats": {
+      "ammo": {
+        "types": [
+          "bala-runica"
+        ],
+        "rounds": 1
+      }
+    }
   },
   {
     "slug": "bolsa-de-cinto",
@@ -996,7 +2480,10 @@
     "name": "Avental de alquimista",
     "category": "equipamentos",
     "price": 15,
-    "sourcePage": 265
+    "sourcePage": 265,
+    "stats": {
+      "noArmor": true
+    }
   },
   {
     "slug": "baralho-de-cartas",
@@ -1947,35 +3434,120 @@
     "name": "Granada alquímica, bomba ácida",
     "category": "armas-alquimicas",
     "price": 40,
-    "sourcePage": 287
+    "sourcePage": 287,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": 12,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": null
+          },
+          "aoe": 3
+        }
+      ],
+      "grenade": true
+    }
   },
   {
     "slug": "granada-alquimica-bomba-corrosiva",
     "name": "Granada alquímica, bomba corrosiva",
     "category": "armas-alquimicas",
     "price": 30,
-    "sourcePage": 287
+    "sourcePage": 287,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": null,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": null
+          },
+          "aoe": 3
+        }
+      ],
+      "grenade": true
+    }
   },
   {
     "slug": "granada-alquimica-bomba-flamejante",
     "name": "Granada alquímica, bomba flamejante",
     "category": "armas-alquimicas",
     "price": 30,
-    "sourcePage": 287
+    "sourcePage": 287,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": 12,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": null
+          },
+          "aoe": 3
+        }
+      ],
+      "grenade": true
+    }
   },
   {
     "slug": "granada-alquimica-bomba-nocaute",
     "name": "Granada alquímica, bomba nocaute",
     "category": "armas-alquimicas",
     "price": 45,
-    "sourcePage": 287
+    "sourcePage": 287,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": null,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": null
+          },
+          "aoe": 3
+        }
+      ],
+      "grenade": true
+    }
   },
   {
     "slug": "granada-alquimica-cinzas-de-urcaen",
     "name": "Granada alquímica, Cinzas de Urcaen",
     "category": "armas-alquimicas",
     "price": 75,
-    "sourcePage": 287
+    "sourcePage": 287,
+    "stats": {
+      "weapon": [
+        {
+          "mode": "thrown",
+          "skill": "arma-de-arremesso",
+          "attackMod": 0,
+          "pod": null,
+          "hands": 1,
+          "range": {
+            "effective": 8,
+            "extreme": null
+          },
+          "aoe": 3
+        }
+      ],
+      "grenade": true
+    }
   },
   {
     "slug": "granada-alquimica-em-versao-flecha-explosiva",

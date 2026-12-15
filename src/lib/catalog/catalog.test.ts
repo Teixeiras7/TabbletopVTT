@@ -187,6 +187,77 @@ describe("Loja (data/catalog/equipment.json)", () => {
   });
 });
 
+describe("Números de armas, armaduras e acessórios (equipment.json → stats)", () => {
+  const item = (slug: string) => c.equipment.find((e) => e.slug === slug)!;
+  const stats = (slug: string) => item(slug).stats;
+  // Peças de reposição, granadas vazias e acréscimos não são armas (não têm números próprios).
+  const NOT_WEAPONS = new Set([
+    "lanca-explosiva-ponta-de-lanca",
+    "lanca-explosiva-ponta-explosiva",
+    "flecha-explosiva-vazia",
+    "granada-alquimica-em-versao-flecha-explosiva",
+    "granada-alquimica-em-versao-para-fuzil",
+    "granada-alquimica-vazia",
+    "granada-para-fuzil-vazia",
+  ]);
+
+  it("toda armadura, arma e escudo do livro tem os números (falha se faltar)", () => {
+    for (const e of c.equipment) {
+      if (e.category === "armaduras") expect(e.stats?.armor, e.slug).toBeDefined();
+      const weaponCategory = ["armas-corpo-a-corpo", "armas-a-distancia", "armas-alquimicas"].includes(e.category);
+      if (weaponCategory && !NOT_WEAPONS.has(e.slug)) expect(e.stats?.weapon?.length, e.slug).toBeGreaterThan(0);
+      if (NOT_WEAPONS.has(e.slug)) expect(e.stats?.weapon, e.slug).toBeUndefined();
+    }
+  });
+
+  it("armaduras pelo livro (pp. 245-246): VEL, DEF, ARM", () => {
+    const table: Record<string, [number, number, number]> = {
+      "armadura-de-batalha-personalizada": [0, -1, 6],
+      "armadura-de-couro": [0, -1, 5],
+      "couro-de-alquimista": [0, -1, 5],
+      "sobretudo-blindado": [0, -1, 5],
+      "armadura-de-infantaria": [0, -2, 7],
+      "armadura-sob-medida": [0, -1, 7],
+      "cota-de-malha": [0, -2, 7],
+      "armadura-completa": [-1, -3, 8],
+      "armadura-de-lamina-tempestuosa": [-2, -3, 9],
+    };
+    for (const [slug, [vel, def, arm]] of Object.entries(table)) expect(stats(slug)?.armor, slug).toEqual({ vel, def, arm });
+  });
+
+  it("amostra das armas conferida no livro", () => {
+    const w = (slug: string) => stats(slug)!.weapon!;
+    expect(w("espada")).toEqual([{ mode: "melee", skill: "arma-de-mao", attackMod: 0, pod: 3, hands: 1 }]);
+    expect(w("malho")[0]).toMatchObject({ skill: "arma-grande", pod: 6, hands: 2, strengthMin: 5 });
+    expect(w("lanca")[0]).toMatchObject({ hands: "1ou2", attackMod: -1, pod: [4, 5], reach: "twoHands" });
+    expect(w("lamina-de-batalha-caspiana")[0]).toMatchObject({ hands: "1ou2", attackMod: [-1, 0], pod: [4, 6], strengthMinOneHand: 5 });
+    expect(w("pistola")[0]).toMatchObject({ mode: "ranged", skill: "pistola", pod: 10, range: { effective: 8, extreme: 40 }, ammo: { type: "leve", capacity: 1, reload: "quick" } });
+    expect(w("besta")[0]).toMatchObject({ ammo: { type: "virote", capacity: 1, reload: "full" } });
+    expect(w("fuzil-de-repeticao")[0]).toMatchObject({ hands: 2, ammo: { type: "leve", capacity: 5, magazine: "disco" } });
+    expect(w("azagaia")[0]).toMatchObject({ mode: "thrown", skill: "arma-de-arremesso", pod: 3, addStrength: true, range: { effective: 8, extreme: null } });
+    expect(w("granada-explosiva")[0]).toMatchObject({ mode: "thrown", pod: 12, aoe: 3, range: { effective: 8, extreme: null } });
+    expect(stats("granada-explosiva")?.grenade).toBe(true);
+    expect(w("machado-fuzil").map((m) => m.mode).sort()).toEqual(["melee", "ranged"]);
+    expect(stats("escudo")?.shield).toBe(true);
+    expect(stats("canhao-escudo")?.shield).toBe(true);
+    expect(stats("lamina-retratil")?.drawFree).toBe(true);
+  });
+
+  it("acessórios que mudam o custo das ações (p. 264) e o avental sem armadura (p. 265)", () => {
+    for (const g of ["aljava", "bandoleira-de-municao", "bandoleira-de-granadeiro", "cinto-para-arma", "coldre-de-pulso"]) expect(stats(g)?.gear, g).toBe(g);
+    expect(stats("avental-de-alquimista")?.noArmor).toBe(true);
+    expect(stats("coldre-de-pulso")?.fits?.sort()).toEqual(["adaga", "faca-de-arremesso", "pistola-de-negociacao"]);
+  });
+
+  it("toda munição pedida por uma arma existe em algum pacote da Lista de Preços", () => {
+    const packs = new Set(c.equipment.flatMap((e) => e.stats?.ammo?.types ?? []));
+    for (const e of c.equipment) {
+      for (const m of e.stats?.weapon ?? []) if (m.ammo) expect(packs.has(m.ammo.type), `${e.slug}: ${m.ammo.type}`).toBe(true);
+    }
+    expect(stats("municao-leve-revestimento-de-papel-5-tiros")?.ammo).toEqual({ types: ["leve"], rounds: 5 });
+  });
+});
+
 describe("Bestiário (data/catalog/creatures.json, pp. 329-335)", () => {
   it("tem as 17 criaturas do livro, sem repetir, cada uma numa família que existe", () => {
     expect(b.creatures).toHaveLength(17);
