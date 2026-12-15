@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Circle, Group, Image as KonvaImage, Label, Layer, Line, Rect, Shape, Stage, Tag, Text } from "react-konva";
+import { Group, Image as KonvaImage, Layer, Rect, Shape, Stage } from "react-konva";
 import Konva from "konva";
 import { Pencil, Trash2 } from "lucide-react";
 import { createAuthedRealtimeClient } from "@/lib/supabase/client";
@@ -16,8 +16,6 @@ import {
   canControlToken,
   fitView,
   menuAnchor,
-  formatInches,
-  pathDistance,
   relocate,
   zoomAt,
   type MapView,
@@ -29,36 +27,12 @@ import { safe } from "@/lib/offline";
 import { initialSync, onNotice, onOwnWrite, onRefresh, onResponse, sheetsChanged } from "@/lib/mesas/scene-sync";
 import { placeCreatureTokenAction, placeTokenAction, removeCreatureTokenAction, removeTokenAction, sceneViewAction } from "./actions";
 import { CombatTracker } from "./combat-tracker";
-import { MapToolbar, SHAPES, type MapTool, type MeasureShape } from "./map-toolbar";
-import { blastTo, coneTo, cylinderTo, tokensHit, tokensTouching, wallRect, type Template } from "@/lib/engine/areas";
+import { MapToolbar, type MapTool, type MeasureShape } from "./map-toolbar";
+import { useMeasure } from "./use-measure";
+import { TokenNode, refOf, useImage, type TokenRef } from "./token-node";
 
 // Pinça com dois dedos mesmo se um deles começou um arrasto (exemplo de multitoque do próprio Konva).
 Konva.hitOnDragEnabled = true;
-
-/** Carrega uma imagem para o Konva desenhar (sem a lib `use-image`: são poucas linhas). */
-function useImage(url: string | null) {
-  const [image, setImage] = useState<HTMLImageElement | null>(null);
-  // Limpa já na renderização quando a URL vira null; o efeito só carrega URLs de verdade.
-  const [prevUrl, setPrevUrl] = useState(url);
-  if (url !== prevUrl) {
-    setPrevUrl(url);
-    if (!url) setImage(null);
-  }
-  useEffect(() => {
-    if (!url) return;
-    const img = new window.Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      img.dataset.src = url; // de qual endereço é (o mapa só enquadra com a imagem nova carregada)
-      setImage(img);
-    };
-    img.src = url;
-    return () => {
-      img.onload = null;
-    };
-  }, [url]);
-  return image;
-}
 
 /** O grid num desenho só (não um nó por linha: até 182 no grid de 16): leve no zoom e na pinça. */
 function GridLines({ width, height, cell }: { width: number; height: number; cell: number }) {
@@ -84,24 +58,6 @@ function GridLines({ width, height, cell }: { width: number; height: number; cel
     />
   );
 }
-
-/** A última forma do Medir fica lembrada nesta aba do navegador (sessionStorage). */
-const MEASURE_KEY = "vtt:medir";
-function loadShape(): MeasureShape {
-  try {
-    const saved = sessionStorage.getItem(MEASURE_KEY);
-    return SHAPES.find((s) => s.id === saved)?.id ?? "reta";
-  } catch {
-    return "reta";
-  }
-}
-const saveShape = (shape: MeasureShape) => {
-  try {
-    sessionStorage.setItem(MEASURE_KEY, shape);
-  } catch {
-    // aba anônima sem armazenamento: só não lembra
-  }
-};
 
 export function TableCanvas({
   sceneId,
@@ -282,7 +238,7 @@ export function TableCanvas({
     const center = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
     const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
     if (stage.isDragging()) stage.stopDrag();
-    hideMeasure();
+    measure.hide();
     const last = pinch.current;
     if (!last) {
       setMenu(null);
@@ -302,149 +258,33 @@ export function TableCanvas({
     pinch.current = null;
   }
 
-  // Medir (reta com dobras, cone, raio, muro e cilindro): só visual e privado, numa camada própria atualizada direto
-  // no Konva (sem redesenhar o mapa pelo React). Os tamanhos saem do arrasto. Some ao soltar, ao trocar de ferramenta
-  // e com Esc. Nada vai ao banco nem ao Realtime. O jogador não recebe as criaturas ocultas, então elas nunca aparecem
-  // destacadas para ele.
-  const [shape, setShape] = useState<MeasureShape>(loadShape);
-  const [measuring, setMeasuring] = useState(false); // mostra o "Fixar ponto" enquanto se mede a reta
-  const measureLayer = useRef<Konva.Layer>(null);
-  const measureLine = useRef<Konva.Line>(null);
-  const measureArea = useRef<Konva.Line>(null);
-  const measureCircle = useRef<Konva.Circle>(null);
-  const measureRings = useRef<Konva.Group>(null);
-  const measureLabel = useRef<Konva.Label>(null);
-  const measureText = useRef<Konva.Text>(null);
-  // Medição em curso: o dedo/ponteiro que mede, os pontos fixados (o 1º é o da pressão) e o cursor, em pixels do mapa.
-  const measureRun = useRef<{ pointerId: number; points: { x: number; y: number }[]; cursor: { x: number; y: number } } | null>(null);
-  function hideMeasure() {
-    measureRun.current = null;
-    setMeasuring(false);
-    for (const node of [measureLine.current, measureArea.current, measureCircle.current, measureLabel.current]) node?.visible(false);
-    measureRings.current?.destroyChildren();
-    measureLayer.current?.batchDraw();
-  }
-  /** Ponto do mapa sob o evento (pelo próprio evento: com dois dedos, cada um tem o seu). */
-  function mapPoint(evt: PointerEvent) {
-    const stage = stageRef.current!;
-    const box = stage.container().getBoundingClientRect();
-    return stage.getAbsoluteTransform().copy().invert().point({ x: evt.clientX - box.left, y: evt.clientY - box.top });
-  }
-  function drawMeasure() {
-    const stage = stageRef.current;
-    const run = measureRun.current;
-    if (!stage || !run) return;
-    const p = run.cursor;
-    const start = run.points[0]!;
-    const k = 1 / stage.scaleX(); // traço e texto do mesmo tamanho em qualquer zoom
-    const g = gridSize;
-    const inCells = (q: { x: number; y: number }) => ({ x: q.x / g, y: q.y / g });
-    const toPx = (pts: { x: number; y: number }[]) => pts.flatMap((q) => [q.x * g, q.y * g]);
-    let text = "";
-    let template: Template | null = null;
-    measureLine.current?.visible(false);
-    measureArea.current?.visible(false);
-    measureCircle.current?.visible(false);
-    if (shape === "reta") {
-      const r = pathDistance([...run.points, p], g, { cols, rows });
-      measureLine.current?.setAttrs({ points: r.cells.flatMap((c) => [(c.x + 0.5) * g, (c.y + 0.5) * g]), strokeWidth: 3 * k, visible: true });
-      text = formatInches(r.total);
-      if (r.legs.length > 1 && r.legs.length <= 4) text += ` (${r.legs.map(formatInches).join(" + ")})`;
-    } else if (shape === "raio") {
-      // O centro é o meio da casa apertada: a ADE é centrada na base (p. 207).
-      const cell = cellAt(start);
-      const center = cell ? { x: cell.x + 0.5, y: cell.y + 0.5 } : inCells(start);
-      template = blastTo(center, inCells(p));
-      measureCircle.current?.setAttrs({ x: center.x * g, y: center.y * g, radius: (template.diameter / 2) * g, strokeWidth: 2 * k, visible: true });
-      text = `Raio ${template.diameter}″`;
-    } else {
-      let area: { x: number; y: number }[] | null = null;
-      if (shape === "cone") {
-        // Começou num token: a ponta sai da borda da base dele (p. 207); senão, do ponto do toque.
-        const cell = cellAt(start);
-        const origin = cell && shownTokens.some((t) => t.x === cell.x && t.y === cell.y);
-        const cone = coneTo(origin ? { x: cell.x + 0.5, y: cell.y + 0.5 } : inCells(start), inCells(p), !!origin);
-        if (cone) {
-          area = cone.shape;
-          text = `Cone ${formatInches(cone.length)}`;
-        }
-      } else if (shape === "cilindro") {
-        const cylinder = cylinderTo(inCells(start), inCells(p));
-        area = cylinder.shape;
-        text = `Cilindro ${formatInches(cylinder.length)}`;
-      } else {
-        const wall = wallRect(inCells(start), inCells(p));
-        area = wall.shape;
-        text = `Muro ${formatInches(wall.length)} × ${formatInches(wall.width)}`;
-      }
-      if (area) measureArea.current?.setAttrs({ points: toPx(area), strokeWidth: 2 * k, visible: true });
-      template = area;
-    }
-    // Anel amarelo: alguma parte da base sob o gabarito (atingido). No muro e no cilindro, anel azul tracejado: só
-    // encostando (Muralha de Fogo e de Pedra não podem encostar em base; Sais Espirituais precisam). Só visual.
-    const rings = measureRings.current;
-    rings?.destroyChildren();
-    if (template) {
-      const hit = new Set(tokensHit(template, shownTokens));
-      const wallLike = shape === "muro" || shape === "cilindro";
-      const touching = new Set(wallLike ? tokensTouching(template, shownTokens) : []);
-      for (const t of shownTokens) {
-        const ring = { x: (t.x + 0.5) * g, y: (t.y + 0.5) * g, radius: g * 0.56, strokeWidth: 3 * k, listening: false, perfectDrawEnabled: false };
-        if (hit.has(t.id)) rings?.add(new Konva.Circle({ ...ring, stroke: "#facc15" }));
-        else if (touching.has(t.id)) rings?.add(new Konva.Circle({ ...ring, stroke: "#38bdf8", dash: [6 * k, 4 * k] }));
-      }
-      text += ` · ${hit.size} ${hit.size === 1 ? "atingido" : "atingidos"}`;
-      if (wallLike) text += ` · ${touching.size} encostando`;
-    }
-    measureText.current?.setAttrs({ text, fontSize: 14 * k, padding: 5 * k });
-    measureLabel.current?.setAttrs({ x: p.x + 14 * k, y: p.y + 14 * k, visible: text !== "" });
-    measureLayer.current?.batchDraw();
-  }
-  function handlePointerDown(e: Konva.KonvaEventObject<PointerEvent>) {
-    if (tool !== "medir" || !e.evt.isPrimary || e.evt.button !== 0) return;
-    const start = mapPoint(e.evt);
-    measureRun.current = { pointerId: e.evt.pointerId, points: [start], cursor: start };
-    setMeasuring(true);
-    drawMeasure();
-  }
-  function handlePointerMove(e: Konva.KonvaEventObject<PointerEvent>) {
-    const run = measureRun.current;
-    if (!run || run.pointerId !== e.evt.pointerId || pinch.current) return;
-    run.cursor = mapPoint(e.evt);
-    drawMeasure();
-  }
-  function handlePointerEnd(e: Konva.KonvaEventObject<PointerEvent>) {
-    if (measureRun.current?.pointerId === e.evt.pointerId) hideMeasure();
-  }
-  /** Fixa o ponto da dobra da reta onde o cursor está (botão direito no computador, "Fixar ponto" no celular). */
-  function pinPoint() {
-    const run = measureRun.current;
-    if (!run || shape !== "reta") return;
-    run.points.push(run.cursor);
-    drawMeasure();
-  }
-  function chooseTool(next: MapTool) {
-    hideMeasure();
-    setMenu(null);
-    setTool(next);
-  }
-  function chooseShape(next: MeasureShape) {
-    setShape(next);
-    saveShape(next);
-    chooseTool("medir");
-  }
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && hideMeasure();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   /** Casa sob um ponto do mapa (null fora do grid). */
   const cellAt = (p: { x: number; y: number }) => {
     const x = Math.floor(p.x / gridSize);
     const y = Math.floor(p.y / gridSize);
     return x >= 0 && y >= 0 && x < cols && y < rows ? { x, y } : null;
   };
+
+  // Medir: só visual e privado, numa camada própria (use-measure.tsx). O jogador não recebe as criaturas ocultas, então
+  // elas nunca aparecem destacadas para ele.
+  const measure = useMeasure({
+    stageRef,
+    gridSize,
+    board: { cols, rows },
+    cellAt,
+    tokens: shownTokens,
+    enabled: tool === "medir",
+    pinching: () => pinch.current !== null,
+  });
+  function chooseTool(next: MapTool) {
+    measure.hide();
+    setMenu(null);
+    setTool(next);
+  }
+  function chooseShape(next: MeasureShape) {
+    measure.setShape(next);
+    chooseTool("medir");
+  }
 
   /** Personagem ou criatura (instância) colocados ou movidos para a casa. */
   async function place(ref: TokenRef, cell: { x: number; y: number }) {
@@ -531,13 +371,13 @@ export function TableCanvas({
         onWheel={handleWheel}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerEnd}
-        onPointerCancel={handlePointerEnd}
-        onPointerLeave={handlePointerEnd}
+        onPointerDown={measure.onPointerDown}
+        onPointerMove={measure.onPointerMove}
+        onPointerUp={measure.onPointerEnd}
+        onPointerCancel={measure.onPointerEnd}
+        onPointerLeave={measure.onPointerEnd}
         // Botão direito com o esquerdo apertado: o navegador não manda pointerdown (botões juntos), mas manda mousedown.
-        onMouseDown={(e) => e.evt.button === 2 && pinPoint()}
+        onMouseDown={(e) => e.evt.button === 2 && measure.pin()}
         onContextMenu={(e) => tool === "medir" && e.evt.preventDefault()} // medindo, nem o menu do navegador
       >
         <Layer listening={false}>
@@ -566,23 +406,14 @@ export function TableCanvas({
             />
           ))}
         </Layer>
-        <Layer ref={measureLayer} listening={false}>
-          <Line ref={measureArea} visible={false} closed fill="rgba(214,160,74,0.22)" stroke="#d6a04a" perfectDrawEnabled={false} />
-          <Circle ref={measureCircle} visible={false} fill="rgba(214,160,74,0.22)" stroke="#d6a04a" perfectDrawEnabled={false} />
-          <Group ref={measureRings} />
-          <Line ref={measureLine} visible={false} stroke="#d6a04a" lineCap="round" dash={[10, 6]} perfectDrawEnabled={false} />
-          <Label ref={measureLabel} visible={false}>
-            <Tag fill="#171717" opacity={0.9} cornerRadius={4} />
-            <Text ref={measureText} fill="#fafafa" fontStyle="bold" />
-          </Label>
-        </Layer>
+        {measure.layer}
       </Stage>
       <MapToolbar
         tool={tool}
-        shape={shape}
+        shape={measure.shape}
         onMove={() => chooseTool("mover")}
         onShape={chooseShape}
-        onPin={measuring && shape === "reta" ? pinPoint : undefined}
+        onPin={measure.measuring && measure.shape === "reta" ? measure.pin : undefined}
         onZoomIn={() => zoomBy(1.25)}
         onZoomOut={() => zoomBy(1 / 1.25)}
         onFit={() => (setMenu(null), setView(fitView(area, size)))}
@@ -625,113 +456,5 @@ export function TableCanvas({
         </div>
       )}
     </div>
-  );
-}
-
-type TokenRef = { kind: TokenView["kind"]; id: string };
-/** O personagem ou a criatura (instância) do token. */
-const refOf = (t: TokenView): TokenRef | null =>
-  t.kind === "personagem" ? (t.characterId ? { kind: "personagem", id: t.characterId } : null) : t.instanceId ? { kind: "criatura", id: t.instanceId } : null;
-
-/**
- * Token no mapa: a imagem num círculo do tamanho da casa (sem imagem: a inicial) e o nome embaixo. Criatura: borda
- * vermelha; oculta (só o Mestre a recebe) fica translúcida e tracejada. Quem controla o token: botão direito ou toque
- * longo (~0,5 s parado) abre o menu; duplo clique ou toque duplo abre a ficha. O menu do navegador nunca abre em cima
- * do token. Arrastar só começa depois de 8 px, para o tremor do dedo no toque longo não virar arrasto.
- */
-function TokenNode({
-  token,
-  cell,
-  canMove,
-  onMove,
-  onMenu,
-  onOpen,
-}: {
-  token: TokenView;
-  cell: number;
-  canMove: boolean;
-  onMove: (node: Konva.Group) => void;
-  onMenu: () => void;
-  onOpen: () => void;
-}) {
-  const press = useRef<number | null>(null);
-  const cancelPress = () => {
-    if (press.current !== null) window.clearTimeout(press.current);
-    press.current = null;
-  };
-  useEffect(() => cancelPress, []);
-  const image = useImage(token.imageUrl);
-  // Recorte central quadrado da imagem (como object-fit: cover), para não esticar.
-  const side = image ? Math.min(image.width, image.height) : 0;
-  const crop = image ? { x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side } : undefined;
-  const c = cell / 2;
-  const r = cell * 0.46;
-  return (
-    <Group
-      x={token.x * cell}
-      y={token.y * cell}
-      draggable={canMove}
-      dragDistance={8}
-      onDragStart={cancelPress}
-      onDragEnd={(e) => {
-        e.cancelBubble = true; // não move o mapa junto
-        onMove(e.target as unknown as Konva.Group);
-      }}
-      onContextMenu={(e) => {
-        e.evt.preventDefault();
-        e.cancelBubble = true;
-        if (canMove) onMenu();
-      }}
-      onTouchStart={() => {
-        if (!canMove) return;
-        cancelPress();
-        press.current = window.setTimeout(() => {
-          press.current = null;
-          onMenu();
-        }, 500);
-      }}
-      onTouchMove={(e) => e.evt.touches.length > 1 && cancelPress()} // pinça por cima do token: não é toque longo
-      onTouchEnd={cancelPress}
-      onDblClick={canMove ? onOpen : undefined}
-      onDblTap={canMove ? onOpen : undefined}
-      onMouseEnter={(e) => canMove && (e.target.getStage()!.container().style.cursor = "grab")}
-      onMouseLeave={(e) => (e.target.getStage()!.container().style.cursor = "")}
-      opacity={token.hidden ? 0.5 : 1}
-    >
-      <Group clipFunc={(ctx) => ctx.arc(c, c, r, 0, Math.PI * 2)}>
-        <Rect width={cell} height={cell} fill="#262626" />
-        {image ? (
-          <KonvaImage image={image} crop={crop} x={c - r} y={c - r} width={r * 2} height={r * 2} />
-        ) : (
-          <Text y={cell * 0.3} width={cell} align="center" text={token.name.trim().charAt(0).toUpperCase()} fontSize={cell * 0.4} fontStyle="bold" fill="#e5e5e5" />
-        )}
-      </Group>
-      <Circle
-        x={c}
-        y={c}
-        radius={r}
-        stroke={token.kind === "criatura" ? "#c0504d" : "#d6a04a"}
-        strokeWidth={Math.max(1, cell * 0.04)}
-        dash={token.hidden ? [cell * 0.12, cell * 0.08] : undefined}
-        listening={false}
-      />
-      {token.number !== null && (
-        // Selo com o número da instância: distingue criaturas que usam a mesma imagem ("Thrullg #1", "#2").
-        <Group x={c + r * 0.72} y={c - r * 0.72} listening={false}>
-          <Circle radius={Math.max(6, cell * 0.17)} fill="#c0504d" stroke="#171717" strokeWidth={Math.max(1, cell * 0.025)} />
-          <Text
-            x={-cell * 0.2}
-            y={-Math.max(6, cell * 0.17) * 0.62}
-            width={cell * 0.4}
-            align="center"
-            text={String(token.number)}
-            fontSize={Math.max(8, cell * 0.2)}
-            fontStyle="bold"
-            fill="#fafafa"
-          />
-        </Group>
-      )}
-      <Text x={-cell / 2} y={cell} width={cell * 2} align="center" text={token.name} fontSize={Math.max(8, cell * 0.22)} fill="#e5e5e5" shadowColor="#000" shadowBlur={3} listening={false} />
-    </Group>
   );
 }
