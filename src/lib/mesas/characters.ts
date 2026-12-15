@@ -1,8 +1,8 @@
 import "server-only";
 import { LIMITS, limitMessage } from "./limits";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, gameTableMembers, gameTables, profiles, combats, tokens, type CharacterNote, type InventoryItem, type Negotiation } from "@/lib/db/schema";
+import { characters, gameTableMembers, gameTables, profiles, combats, scenes, tokens, type CharacterNote, type InventoryItem, type Negotiation } from "@/lib/db/schema";
 import { getCatalog, getCatalogIndex } from "@/lib/catalog/db";
 import type { Equipment } from "@/lib/catalog/schemas";
 import {
@@ -284,6 +284,19 @@ export async function createCharacter(tableId: string, userId: string, rawChoice
   }
 }
 
+/**
+ * Grava o que aparece no token (nome, foto) e, no mesmo comando, sobe a versão das cenas onde o personagem tem token:
+ * o mapa de todos da mesa busca de novo pelo aviso do Realtime. Travas na mesma ordem das outras mudanças de cena
+ * (a linha mexida primeiro, a cena depois, como a trigger de tokens e a de revelar criatura).
+ */
+const saveShown = (characterId: string, set: SQL) =>
+  db.execute(sql`
+    with changed as (
+      update ${characters} set ${set}, ${sql.identifier(characters.updatedAt.name)} = now()
+      where ${characters.id} = ${characterId} returning ${characters.id})
+    update ${scenes} set ${sql.identifier(scenes.version.name)} = ${scenes.version} + 1
+    where ${scenes.id} in (select ${tokens.sceneId} from ${tokens} where ${tokens.characterId} in (select id from changed))`);
+
 const FORBIDDEN: CharacterResult = { ok: false, errors: ["Você não pode alterar este personagem."] };
 
 /** Dono e Mestre alteram os detalhes (nome, idade, nacionalidade…). As escolhas da criação não mudam aqui. */
@@ -296,7 +309,7 @@ export async function updateCharacterDetails(characterId: string, userId: string
 
   const { errors, sheet } = evaluateCharacter(await getCatalogIndex(), choices.data, details.data, a);
   if (!sheet) return { ok: false, errors: errors.map((e) => e.message) };
-  await db.update(characters).set({ name: sheet.details.name, details: sheet.details, updatedAt: new Date() }).where(eq(characters.id, characterId));
+  await saveShown(characterId, sql`${sql.identifier(characters.name.name)} = ${sheet.details.name}, ${sql.identifier(characters.details.name)} = ${JSON.stringify(sheet.details)}::jsonb`);
   return { ok: true, id: characterId };
 }
 
@@ -309,7 +322,7 @@ export async function getManageableTable(characterId: string, userId: string): P
 export async function setCharacterImage(characterId: string, userId: string, imageUrl: string | null): Promise<boolean> {
   const a = await loadAccess(characterId, userId);
   if (!a || !canManage(a)) return false;
-  await db.update(characters).set({ imageUrl, updatedAt: new Date() }).where(eq(characters.id, characterId));
+  await saveShown(characterId, sql`${sql.identifier(characters.imageUrl.name)} = ${imageUrl}`);
   return true;
 }
 

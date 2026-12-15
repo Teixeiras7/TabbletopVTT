@@ -9,7 +9,7 @@ import { getCreatures } from "@/lib/catalog/db";
 import { entryKey, seenTurn, type CombatState, type Initiative } from "@/lib/engine/combat";
 import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
 import { TAG, caster, details } from "@/test/fixtures";
-import { updateCharacterDetails } from "./characters";
+import { setCharacterImage, updateCharacterDetails } from "./characters";
 import { createTestUser, deleteTestUsers } from "@/test/users";
 import { createTable } from "./queries";
 import { addCreatures, setCreatureHidden } from "./creatures";
@@ -256,5 +256,35 @@ describe("nome na lista de iniciativa: o atual, lido pelo id", () => {
     expect(view).not.toContain(ids[0]!);
     expect(view).not.toContain("Thrullg");
     expect(await names(sceneId, player)).toEqual([`${TAG} Renomeado`]);
+  });
+});
+
+describe("renomear e trocar a foto avisam o mapa (sobem a versão da cena)", () => {
+  let boss = "";
+  beforeAll(async () => {
+    boss = await createTestUser(`${TAG} Mestre aviso`);
+  });
+  const version = async (sceneId: string) => (await db.select({ v: scenes.version }).from(scenes).where(eq(scenes.id, sceneId)))[0]!.v;
+
+  it("renomear, pôr e tirar a foto sobem a versão da cena onde o personagem tem token", async () => {
+    const { sceneId, character } = await arenaFor(boss);
+    let v = await version(sceneId);
+    expect(await updateCharacterDetails(character, player, { ...details, name: `${TAG} Outro` })).toMatchObject({ ok: true });
+    expect(await version(sceneId)).toBeGreaterThan(v);
+    v = await version(sceneId);
+    expect(await setCharacterImage(character, player, "https://exemplo.invalid/foto.webp")).toBe(true);
+    expect(await version(sceneId)).toBeGreaterThan(v);
+    v = await version(sceneId);
+    expect(await setCharacterImage(character, boss, null)).toBe(true);
+    expect(await version(sceneId)).toBeGreaterThan(v);
+  });
+
+  it("personagem fora do mapa não sobe a versão", async () => {
+    const { tableId, sceneId } = await arenaFor(boss);
+    const [off] = await db.insert(characters).values({ tableId, ownerId: player, name: `${TAG} Fora`, choices: caster, details }).returning({ id: characters.id });
+    const v = await version(sceneId);
+    expect(await updateCharacterDetails(off!.id, player, { ...details, name: `${TAG} Fora 2` })).toMatchObject({ ok: true });
+    expect(await setCharacterImage(off!.id, player, "https://exemplo.invalid/f.webp")).toBe(true);
+    expect(await version(sceneId)).toBe(v);
   });
 });
