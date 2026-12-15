@@ -19,7 +19,7 @@
     "slug": "pegar-item",
     "name": "Pegar arma ou item (inclui munição)",
     "cost": "quick",
-    "note": "Guardar também é ação rápida; soltar no chão não gasta ação.",
+    "note": "Soltar no chão não gasta ação.",
     "freeWith": [
       {
         "kind": "ability",
@@ -27,6 +27,14 @@
         "note": "só para sacar uma arma, no primeiro turno de combate"
       }
     ],
+    "sourcePage": 201
+  },
+  {
+    "slug": "guardar-item",
+    "name": "Guardar arma ou item",
+    "cost": "quick",
+    "note": "Na bainha, no coldre ou na mochila.",
+    "freeWith": [],
     "sourcePage": 201
   },
   {

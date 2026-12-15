@@ -66,6 +66,7 @@ describe("criação de personagem: montagem da ficha", () => {
     expect(sheet!.derived).toEqual({
       defense: 6 + 4 + 3, // VEL + AGI + PER
       initiative: 6 + 5 + 3, // VEL + MAE + PER
+      speed: 6, // VEL (sem armadura)
       armor: 6, // FIS
       willpower: 6 + 3, // FIS + INT
       commandRange: 3 + 1, // INT + Comandar 1 (cavaleiro)

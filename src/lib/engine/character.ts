@@ -65,7 +65,8 @@ export type CharacterDetails = {
 type CreationError = { step: 1 | 2 | 3 | 4 | 5 | 6; message: string };
 
 export type Stage = "hero" | "veteran" | "epic";
-export type DerivedKey = "initiative" | "defense" | "armor" | "willpower" | "commandRange";
+/** `speed`: VEL de movimento (a armadura pode reduzir; src/lib/engine/equipment.ts). */
+export type DerivedKey = "initiative" | "defense" | "armor" | "willpower" | "commandRange" | "speed";
 type Grant = Progression["table"]["hero"][number]["grant"];
 /** XP total. Herói até 49, Veterano de 50 a 99, Épico a partir de 100 (decisão do usuário: o livro não diz). */
 export type Progress = { xp: number };
@@ -646,6 +647,7 @@ function evaluate(
     armor: [attr("FIS")],
     willpower: [attr("FIS"), attr("INT")],
     commandRange: [attr("INT"), { label: "Comandar", value: comandar }],
+    speed: [attr("VEL")],
   };
 
   const sheet: CharacterSheet = {
