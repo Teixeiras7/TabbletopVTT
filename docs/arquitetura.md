@@ -32,7 +32,7 @@ RPGSystemEngine valida e calcula (src/lib/engine, sem banco)
   ↓
 Grava com guarda (ver §4)
   ↓
-Trigger sobe cenas.versao (quando é mapa ou combate)
+Trigger, ou o próprio comando, sobe cenas.versao (quando é mapa ou combate)
   ↓
 Realtime avisa; o cliente busca o estado no servidor
 ```
@@ -73,7 +73,7 @@ Três responsabilidades separadas (CLAUDE.md §18).
 
 - A publicação `supabase_realtime` tem só `cenas` e `mensagens` (ambas com `REPLICA IDENTITY FULL`). `tokens`, `combates`, `personagens`, `infos` e `criaturas_instancias` ficam fora.
 - **Por que o aviso sem dados**: o conteúdo de algumas linhas depende de quem vê (criatura oculta, info oculta, ficha só do dono). Broadcast do cliente é forjável, então nunca leva dado; no pior caso causa uma busca a mais.
-- **Mapa**: `cenas.versao` sobe por trigger a cada mudança no mapa (tokens, combate, grid, fundo, revelar criatura). Um aviso por comando, inclusive em lote. `tocar_cena` é `SECURITY DEFINER` para a cascata de apagar conta funcionar.
+- **Mapa**: `cenas.versao` sobe por trigger a cada mudança no mapa (tokens, combate, grid, fundo, revelar criatura). Um aviso por comando, inclusive em lote. `tocar_cena` é `SECURITY DEFINER` para a cascata de apagar conta funcionar. Renomear o personagem ou trocar a foto sobe a versão das cenas onde ele tem token, no mesmo comando (`saveShown`, em `characters.ts`): a linha do personagem é travada antes da cena, como nas triggers. Personagem fora do mapa não sobe nada.
 - **Busca do mapa** (`sceneView`, `src/lib/mesas/tokens.ts`): versão, grid, fundo, tokens e combate num SELECT só, para quem é da mesa (ex-membro recebe null). Criatura oculta sai no próprio SELECT para quem não é o Mestre. O combate sai filtrado (`combatFor`).
 - O mapa busca de novo: ao conectar (`SUBSCRIBED`), ao voltar para a aba, depois de cada ação própria e quando chega um aviso no meio de outra busca. `wait: true` evita perder mudança que chega logo após entrar.
 - Fichas abertas buscam de novo quando o combate começa ou termina, ou quando muda a rodada ou quem tem a vez.
@@ -82,7 +82,7 @@ Três responsabilidades separadas (CLAUDE.md §18).
 
 - **Konva / react-konva** sobre `<canvas>`. Casas válidas = `boardCells(imagem, grid)` em `src/lib/mesas/map.ts`, a mesma conta no navegador e no servidor. Tamanho do fundo lido no servidor do arquivo baixado do Storage (`imageSize`), nunca do navegador.
 - Tokens: um por personagem ou instância de criatura por cena (`tokens`, com CHECK de exatamente um dos dois). `placeToken` recusa casa fora do tabuleiro.
-- **Combate** fica em `combates` (uma linha por cena, `estado` jsonb até 64 KiB), só o servidor lê e grava. Iniciativa por entrada (`{ tipo, id }`): personagem e criatura na mesma ordem.
+- **Combate** fica em `combates` (uma linha por cena, `estado` jsonb até 64 KiB), só o servidor lê e grava. Iniciativa por entrada (`{ tipo, id }`): personagem e criatura na mesma ordem. O nome não é gravado: o `sceneView` lê o nome atual pelo id.
 - **Encerrar turno** grava vez, rodada, ordem e zera as ações de quem começa, tudo num comando SQL só (`saveTurn`). O aviso da cena nunca chega antes das ações zeradas.
 - **Em combate**: só o Mestre põe ou tira token; o jogador move só o que já está no mapa. O jogador gasta ações; só o Mestre devolve uma ação gasta.
 - Emboscada (p. 197): só o lado emboscador rola e age; "Detectados" começa a batalha.

@@ -974,3 +974,8 @@ A 0042 contava arquivos dentro da própria policy de `storage.objects`. Isso deu
 - **(d) Token tirado no combate**: se o Mestre tira o token no meio do combate, o jogador volta a poder devolver ações.
 - **(e) Espiral das criaturas**: a leitura vetorial da espiral (pp. 328–335) ainda não foi feita.
 - **(f) OneDrive e `.next`**: a pasta `.next` sincronizada pelo OneDrive causou EPERM no build. Resolvido apagando `.next`. O projeto vai viver no GitHub e na Vercel.
+
+## Correção: nome em combate (2026-12-15)
+
+- `c2a2cdb` **Combate**: a lista de iniciativa mostra o nome atual, lido pelo id no `sceneView`. O combate gravado não copia mais o nome, então renomear em combate não deixa o nome antigo na lista, na vez atual nem no Encerrar turno. Combate em andamento com nome antigo gravado também mostra o atual. O cartão do chat continua com o nome da hora da rolagem. Criatura oculta segue fora da visão do jogador. Testes de unidade e de banco.
+- `3a01143` **Mapa**: renomear o personagem e pôr ou tirar a foto sobem a versão da cena onde ele tem token, no mesmo comando (linha do personagem travada antes da cena). O mapa do Mestre e dos jogadores busca de novo na hora. Personagem fora do mapa não sobe nada. Testes de banco.

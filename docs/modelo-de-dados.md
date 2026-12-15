@@ -42,12 +42,12 @@ Base: `docs/regras-rpg.md` e `docs/regras/`. CLAUDE.md §9 a §14: regras como d
 
 | Tabela | Colunas | Observação |
 |---|---|---|
-| `cenas` | `id`, `mesa_id` (UNIQUE: uma por mesa), `nome` (até 60), `tamanho_grid` (só 16 a 160 px em valores que dividem 1440), `fundo_url`, `fundo_largura`, `fundo_altura` (ou os dois nulos, ou os dois > 0), `versao`, `criado_em` | `versao` sobe por trigger a cada mudança no mapa (tokens, combate, grid, fundo, revelar criatura): é o aviso do Realtime. Só leitura pelo cliente |
+| `cenas` | `id`, `mesa_id` (UNIQUE: uma por mesa), `nome` (até 60), `tamanho_grid` (só 16 a 160 px em valores que dividem 1440), `fundo_url`, `fundo_largura`, `fundo_altura` (ou os dois nulos, ou os dois > 0), `versao`, `criado_em` | `versao` sobe por trigger a cada mudança no mapa (tokens, combate, grid, fundo, revelar criatura). Renomear o personagem ou trocar a foto dele sobe a versão das cenas onde ele tem token, no mesmo comando (`saveShown`). É o aviso do Realtime. Só leitura pelo cliente |
 | `tokens` | `id`, `cena_id`, `personagem_id` **ou** `instancia_id` (exatamente um), `x`, `y` (casa, 0 a 1000) | um por personagem e um por instância de criatura, por cena. Casa válida é conferida pelo tabuleiro (`boardCells`), no servidor. Só o servidor lê: sem policy, sem GRANT, fora do Realtime |
 | `combates` | `cena_id` (PK), `estado` (jsonb, até 64 KiB) | uma linha por cena com combate. Sem linha = sem combate. Só o servidor lê e grava |
 
 **`combates.estado`**: `{ round, turn, order, surprise? }`.
-- `order`: itens `{ tipo: "personagem" | "criatura", id, name, rolls, bonus, total }` (iniciativa, na mesma ordem para os dois tipos).
+- `order`: itens `{ tipo: "personagem" | "criatura", id, rolls, bonus, total }` (iniciativa, na mesma ordem para os dois tipos). Não guarda nome: o `sceneView` lê o nome atual pelo id. Combate gravado antes pode ter `name`; a visão ignora.
 - `surprise`: `{ side: "personagens" | "criaturas" }`, durante a rodada surpresa (emboscada, p. 197).
 - `hiddenTurn`: só existe na visão do jogador (`combatFor`), quando a vez é de uma criatura oculta. **Nunca é gravado.**
 
