@@ -309,6 +309,13 @@
       "when": 1796959337018,
       "tag": "0043_reservas_imagens_criaturas",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797300574439,
+      "tag": "0044_reforco_permissoes_indices",
+      "breakpoints": true
     }
   ]
 }

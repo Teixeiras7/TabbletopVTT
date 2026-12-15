@@ -78,9 +78,30 @@ describe("acesso direto ao banco (REST/Realtime)", () => {
     );
   });
 
-  it("a policy cenas_editar_mestre não existe mais", async () => {
-    const rows = await db.execute(sql`select 1 from pg_policies where policyname = 'cenas_editar_mestre'`);
+  it("as policies cenas_editar_mestre e perfis_editar_proprio não existem mais (só o servidor grava)", async () => {
+    const rows = await db.execute(sql`select 1 from pg_policies where policyname in ('cenas_editar_mestre', 'perfis_editar_proprio')`);
     expect(rows.length).toBe(0);
+  });
+
+  it("tabela nova criada pelas migrations não dá nada a anon nem a authenticated (privilégios padrão do postgres)", async () => {
+    const rows = await db.execute<{ acl: string }>(sql`
+      select defaclacl::text as acl from pg_default_acl
+      where defaclnamespace = 'public'::regnamespace and pg_get_userbyid(defaclrole) = 'postgres' and defaclobjtype = 'r'`);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.acl).not.toMatch(/\b(anon|authenticated)=/);
+  });
+});
+
+describe("índices e unicidade (0044)", () => {
+  it("índices das buscas por dono e por personagem no mapa", async () => {
+    const rows = await db.execute<{ name: string }>(sql`select indexname as name from pg_indexes where schemaname = 'public'`);
+    const names = rows.map((r) => r.name);
+    for (const idx of ["tokens_personagem_idx", "mesas_dono_idx", "personagens_dono_idx", "cenas_mesa_unique"]) expect(names, idx).toContain(idx);
+  });
+
+  it("uma cena por mesa: a segunda é recusada", async () => {
+    const mesa = await newTable(other, `${TAG} cena única`); // createTable já cria a cena
+    expect(await rejects(db.insert(scenes).values({ tableId: mesa }))).toBe(true);
   });
 });
 

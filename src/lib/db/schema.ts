@@ -43,7 +43,7 @@ export const profiles = pgTable(
     // 2 a 60, sem espaço nas pontas, sem "@" (o login trata "@" como e-mail).
     check("perfis_nome_valido", sql`char_length(${t.displayName}) between 2 and 60 and ${t.displayName} = btrim(${t.displayName}) and position('@' in ${t.displayName}) = 0`),
     pgPolicy("perfis_ler_proprio", { for: "select", to: "authenticated", using: sql`(select auth.uid()) = ${t.id}` }),
-    pgPolicy("perfis_editar_proprio", { for: "update", to: "authenticated", using: sql`(select auth.uid()) = ${t.id}` }),
+    // Sem policy de UPDATE: o apelido muda só pelo servidor (perfis_editar_proprio saiu na 0044; não havia GRANT).
   ],
 ).enableRLS();
 
@@ -61,6 +61,7 @@ export const gameTables = pgTable(
   (t) => [
     maxChars("mesas_nome_tamanho", t.name, 60),
     maxChars("mesas_descricao_tamanho", t.description, 300),
+    index("mesas_dono_idx").on(t.ownerId),
     pgPolicy("mesas_ler_membro", { for: "select", to: "authenticated", using: isMember(t.id) }),
   ],
 ).enableRLS();
@@ -277,6 +278,7 @@ export const characters = pgTable(
   },
   (t) => [
     index("personagens_mesa_idx").on(t.tableId),
+    index("personagens_dono_idx").on(t.ownerId),
     maxChars("personagens_nome_tamanho", t.name, 80),
     check("personagens_xp_faixa", sql`${t.xp} between 0 and 1000`),
     check("personagens_dinheiro_faixa", sql`${t.money} between 0 and 1000000`),
@@ -352,6 +354,7 @@ export const scenes = pgTable(
   },
   (t) => [
     maxChars("cenas_nome_tamanho", t.name, 60),
+    unique("cenas_mesa_unique").on(t.tableId), // uma cena por mesa (criada junto com a mesa)
     check("cenas_grid_valido", sql`${t.gridSize} in (${sql.raw(GRID_SIZES.join(", "))})`),
     check("cenas_fundo_tamanho", sql`(${t.backgroundWidth} is null and ${t.backgroundHeight} is null) or (${t.backgroundWidth} > 0 and ${t.backgroundHeight} > 0)`),
     // Só leitura: o servidor grava pela conexão privilegiada (a policy de UPDATE do Mestre saiu na 0031).
@@ -459,6 +462,7 @@ export const tokens = pgTable(
     unique("tokens_cena_personagem").on(t.sceneId, t.characterId),
     unique("tokens_cena_instancia").on(t.sceneId, t.instanceId),
     index("tokens_instancia_idx").on(t.instanceId),
+    index("tokens_personagem_idx").on(t.characterId), // combatStatus e inCombat buscam por personagem, sem a cena
     check("tokens_personagem_ou_criatura", sql`num_nonnulls(${t.characterId}, ${t.instanceId}) = 1`),
     // Teto largo: o limite real depende do grid e da imagem de fundo (boardCells) e é conferido no servidor.
     check("tokens_casa_faixa", sql`${t.x} between 0 and 1000 and ${t.y} between 0 and 1000`),
