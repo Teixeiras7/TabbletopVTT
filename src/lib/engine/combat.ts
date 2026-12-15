@@ -1,5 +1,6 @@
-// Rodadas e iniciativa (livro, pp. 197-198): cada um rola 2d6 + Iniciativa no início da batalha; empate rola de novo;
-// a ordem é fixa, do maior para o menor; quem entra no meio rola no início da rodada seguinte e é inserido.
+// Rodadas e iniciativa (livro, pp. 197-198): cada um rola 2d6 + Iniciativa no início da batalha; empate rola de novo
+// só para a ordem entre os empatados; a ordem é fixa, do maior para o menor; quem entra no meio rola no início da
+// rodada seguinte e é inserido.
 // Personagens e criaturas do Bestiário (instâncias) ficam na mesma ordem; a chave de cada entrada é tipo + id.
 import { rollDice, type RandomSource } from "./dice";
 
@@ -41,20 +42,32 @@ export function isSeenTurn(state: CombatState, seen: SeenTurn) {
   return !!now && now.round === seen.round && now.entry.tipo === seen.entry.tipo && now.entry.id === seen.entry.id;
 }
 
-/** Rola a iniciativa de todos; empatados rolam de novo até desempatar. Devolve em ordem (maior primeiro). */
+/** Bônus racial nos testes de Iniciativa: Nyss +1 (p. 110; só no teste, não no valor derivado da ficha). */
+export const raceInitiativeBonus = (raceSlug: string) => (raceSlug === "nyss" ? 1 : 0);
+
+/** Agrupa por chave, do maior para o menor. */
+function byKeyDesc<T>(pairs: [number, T][]): T[][] {
+  const groups = new Map<number, T[]>();
+  for (const [key, item] of pairs) groups.set(key, [...(groups.get(key) ?? []), item]);
+  return [...groups.entries()].sort((a, b) => b[0] - a[0]).map(([, g]) => g);
+}
+
+/** Empatados rolam 2d6 de novo só para a ordem entre eles; quem empatar outra vez rola de novo. */
+function breakTies(group: Initiative[], reroll: () => number, depth = 0): Initiative[] {
+  if (group.length < 2 || depth >= 50) return group;
+  return byKeyDesc(group.map((i): [number, Initiative] => [reroll(), i])).flatMap((g) => breakTies(g, reroll, depth + 1));
+}
+
+/**
+ * Rola a iniciativa de todos e devolve em ordem (maior primeiro). Empate (p. 197): os empatados jogam de novo para
+ * decidir quem age primeiro ENTRE ELES; o total e a posição diante dos demais não mudam.
+ */
 export function rollInitiative(entries: { tipo: EntryKind; id: string; name: string; bonus: number }[], random?: RandomSource): Initiative[] {
-  const roll = (e: (typeof entries)[number]): Initiative => {
+  const rolled = entries.map((e): [number, Initiative] => {
     const r = rollDice({ sides: 6, count: 2 }, random);
-    return { tipo: e.tipo, id: e.id, name: e.name, bonus: e.bonus, rolls: r.rolls, total: r.total + e.bonus };
-  };
-  let result = entries.map(roll);
-  for (let guard = 0; guard < 50; guard++) {
-    const counts = new Map<number, number>();
-    for (const i of result) counts.set(i.total, (counts.get(i.total) ?? 0) + 1);
-    if ([...counts.values()].every((n) => n === 1)) break;
-    result = result.map((i) => ((counts.get(i.total) ?? 0) > 1 ? roll(i) : i));
-  }
-  return result.sort((a, b) => b.total - a.total);
+    return [r.total + e.bonus, { tipo: e.tipo, id: e.id, name: e.name, bonus: e.bonus, rolls: r.rolls, total: r.total + e.bonus }];
+  });
+  return byKeyDesc(rolled).flatMap((g) => breakTies(g, () => rollDice({ sides: 6, count: 2 }, random).total));
 }
 
 /** Insere quem entrou no meio, cada um na posição do seu total (a ordem dos demais não muda). */

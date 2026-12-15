@@ -6,7 +6,7 @@ import { characters, combats, creatureInstances, gameTables, scenes, tokens } fr
 import { getCatalogIndex, getCreatures } from "@/lib/catalog/db";
 import { evaluateCharacter, type CatalogIndex } from "@/lib/engine/character";
 import { creatureLabel } from "@/lib/engine/creature";
-import { endsRound, entryKey, isSeenTurn, nextTurn, rollInitiative, setTotal, type AmbushSide, type CombatState, type Initiative, type SeenTurn } from "@/lib/engine/combat";
+import { endsRound, entryKey, isSeenTurn, nextTurn, raceInitiativeBonus, rollInitiative, setTotal, type AmbushSide, type CombatState, type Initiative, type SeenTurn } from "@/lib/engine/combat";
 import { sendChatRolls } from "./chat";
 import { isTableMember, startTurnState, turnStartState } from "./characters";
 import { choicesSchema, detailsSchema } from "./character-schemas";
@@ -53,7 +53,7 @@ async function onMap(sceneId: string) {
   return { people, creatures, keys: new Set([...people.map((p) => `personagem:${p.id}`), ...creatures.map((c) => `criatura:${c.id}`)]) };
 }
 
-/** Bônus de Iniciativa: do personagem, calculado pela ficha; da criatura, o do bloco do Bestiário. */
+/** Bônus de Iniciativa: do personagem, o da ficha mais o racial do teste (Nyss +1); da criatura, o do Bestiário. */
 async function entrants(people: Awaited<ReturnType<typeof charactersOnMap>>, creatures: Awaited<ReturnType<typeof creaturesOnMap>>): Promise<Entrant[]> {
   const [idx, catalog]: [CatalogIndex | null, Awaited<ReturnType<typeof getCreatures>> | null] = await Promise.all([
     people.length ? getCatalogIndex() : null,
@@ -64,7 +64,7 @@ async function entrants(people: Awaited<ReturnType<typeof charactersOnMap>>, cre
       const choices = choicesSchema.safeParse(r.choices);
       const details = detailsSchema.safeParse(r.details);
       const sheet = idx && choices.success && details.success ? evaluateCharacter(idx, choices.data, details.data, r).sheet : null;
-      return { tipo: "personagem" as const, id: r.id, name: r.name, bonus: sheet?.derived.initiative ?? 0 };
+      return { tipo: "personagem" as const, id: r.id, name: r.name, bonus: sheet ? sheet.derived.initiative + raceInitiativeBonus(sheet.race.slug) : 0 };
     }),
     ...creatures.map((c) => {
       const entry = catalog?.get(c.creatureId);

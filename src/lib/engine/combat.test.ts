@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { combatFor, endsRound, entryKey, isSeenTurn, nextTurn, rollInitiative, seenTurn, setTotal, type CombatState, type Initiative } from "./combat";
+import { combatFor, endsRound, entryKey, isSeenTurn, nextTurn, raceInitiativeBonus, rollInitiative, seenTurn, setTotal, type CombatState, type Initiative } from "./combat";
 
 /** Dados viciados: devolve os valores em sequência (1d6 = floor(r * 6) + 1). */
 const dice = (...faces: number[]) => {
@@ -23,9 +23,43 @@ describe("iniciativa e rodadas (pp. 197-198)", () => {
       dice(3, 3, 3, 3, 6, 6, 1, 1), // empatam em 16; na nova rolagem A tira 12 e B tira 2
     );
     expect(order.map((x) => [entryKey(x), x.total])).toEqual([
-      ["personagem:a", 22],
-      ["criatura:b", 12],
+      ["personagem:a", 16],
+      ["criatura:b", 16],
     ]);
+  });
+
+  it("a nova rolagem só decide a ordem entre os empatados: eles não passam nem caem abaixo de quem não empatou (p. 197)", () => {
+    const order = rollInitiative(
+      [
+        { tipo: "personagem", id: "a", name: "A", bonus: 10 },
+        { tipo: "personagem", id: "b", name: "B", bonus: 10 },
+        { tipo: "personagem", id: "c", name: "C", bonus: 9 },
+      ],
+      dice(3, 3, 3, 3, 3, 3, 1, 1, 6, 6), // A 16, B 16, C 15; desempate: A tira 2 (abaixo de 15), B tira 12
+    );
+    expect(order.map((x) => [x.id, x.total, x.rolls])).toEqual([
+      ["b", 16, [3, 3]],
+      ["a", 16, [3, 3]],
+      ["c", 15, [3, 3]], // C não rola de novo
+    ]);
+  });
+
+  it("empate de novo no desempate: só os que empataram outra vez rolam", () => {
+    const order = rollInitiative(
+      [
+        { tipo: "personagem", id: "a", name: "A", bonus: 0 },
+        { tipo: "personagem", id: "b", name: "B", bonus: 0 },
+        { tipo: "personagem", id: "c", name: "C", bonus: 0 },
+      ],
+      dice(2, 2, 2, 2, 2, 2, 5, 5, 5, 5, 1, 1, 1, 1, 6, 6), // todos 4; desempate A 10, B 10, C 2; de novo A 2, B 12
+    );
+    expect(order.map((x) => x.id)).toEqual(["b", "a", "c"]);
+  });
+
+  it("Nyss: +1 nos testes de Iniciativa (p. 110); as demais raças, nada", () => {
+    expect(raceInitiativeBonus("nyss")).toBe(1);
+    expect(raceInitiativeBonus("humano")).toBe(0);
+    expect(raceInitiativeBonus("iosano")).toBe(0);
   });
 
   it("a chave junta tipo e id: personagem e criatura com o mesmo id são entradas diferentes", () => {
