@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { and, eq, like, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { characters, chatMessages, combats, gameTableMembers, gameTables, profiles, scenes, tokens } from "@/lib/db/schema";
+import { characters, chatMessages, combats, gameTableMembers, gameTables, scenes, tokens } from "@/lib/db/schema";
 import { CHANGED_MEANWHILE, updateIfUnchanged } from "@/lib/db/guarded";
 import { TAG, caster, details } from "@/test/fixtures";
 import { catalogFromFiles } from "@/lib/catalog/data";

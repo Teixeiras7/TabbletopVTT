@@ -32,7 +32,7 @@ export type TokenView = {
 };
 
 /** O mapa como cada um o vê: grid, fundo, tokens, combate e a versão da cena (o aviso do Realtime). */
-export type SceneView = {
+type SceneView = {
   version: number;
   gridSize: number;
   background: { url: string; width: number | null; height: number | null } | null;

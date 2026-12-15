@@ -3,7 +3,6 @@
 import {
   ATTRIBUTE_LABELS,
   SPIRAL_ASPECTS,
-  WEAKENED_EFFECT,
   spiralBranches,
   spiralStatus,
   type SpiralAspect,

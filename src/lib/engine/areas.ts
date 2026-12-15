@@ -9,7 +9,7 @@ export type Circle = { kind: "circle"; center: Pt; diameter: number };
 /** Gabarito: polígono convexo (cone, cilindro ou muro, pontas em ordem) ou círculo (explosão). */
 export type Template = Pt[] | Circle;
 
-export const BASE_RADIUS = 0.5;
+const BASE_RADIUS = 0.5;
 /**
  * Folga para o erro de ponto flutuante (seno, cosseno, raiz): a sobreposição precisa passar de 1e-6″ (um milionésimo
  * de polegada) para contar. Assim a tangência exata nunca vira acerto por arredondamento.

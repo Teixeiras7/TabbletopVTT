@@ -4,7 +4,7 @@
 // Personagens e criaturas do Bestiário (instâncias) ficam na mesma ordem; a chave de cada entrada é tipo + id.
 import { rollDice, type RandomSource } from "./dice";
 
-export type EntryKind = "personagem" | "criatura";
+type EntryKind = "personagem" | "criatura";
 export type Initiative = { tipo: EntryKind; id: string; name: string; rolls: number[]; bonus: number; total: number };
 /** Quem embosca na rodada surpresa (p. 197): os personagens dos jogadores ou as criaturas do Mestre. */
 export type AmbushSide = "personagens" | "criaturas";
@@ -16,11 +16,8 @@ export type AmbushSide = "personagens" | "criaturas";
  */
 export type CombatState = { round: number; turn: number; order: Initiative[]; surprise?: { side: AmbushSide }; hiddenTurn?: true };
 
-/** De que lado está a entrada (personagem = jogadores; criatura = Mestre). */
-export const sideOf = (i: { tipo: EntryKind }): AmbushSide => (i.tipo === "personagem" ? "personagens" : "criaturas");
-
 /** Chave de uma entrada da iniciativa. */
-export type EntryKey = { tipo: EntryKind; id: string };
+type EntryKey = { tipo: EntryKind; id: string };
 /**
  * A vez como o usuário a vê na tela: a rodada e quem tem a vez. Não é o índice: se o da vez sai do mapa, a próxima
  * vez pode cair no mesmo índice da mesma rodada, e seria confundida com a anterior.

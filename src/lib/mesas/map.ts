@@ -32,7 +32,7 @@ export function boardArea(image: BoardImage, cell: number) {
   return { width: fit(imageWidth), height: fit(imageHeight), imageWidth, imageHeight };
 }
 
-export type BoardCells = { cols: number; rows: number };
+type BoardCells = { cols: number; rows: number };
 
 export function boardCells(image: BoardImage, cell: number): BoardCells {
   const area = boardArea(image, cell);

@@ -1,11 +1,10 @@
 import "server-only";
 import { LIMITS, limitMessage } from "./limits";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { characters, gameTableMembers, gameTables, profiles, combats, tokens, type CharacterNote, type InventoryItem, type Negotiation } from "@/lib/db/schema";
 import { getCatalog, getCatalogIndex } from "@/lib/catalog/db";
 import type { Equipment } from "@/lib/catalog/schemas";
-import type { ActionCost } from "@/lib/catalog/schemas";
 import {
   actionRows,
   canSpend,

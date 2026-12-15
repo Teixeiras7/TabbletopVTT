@@ -108,7 +108,7 @@ export async function deleteCharacterNoteAction(characterId: string, noteId: str
   return parsed.success ? deleteCharacterNote(parsed.data, noteId, user.id) : INVALID;
 }
 
-export type ImageResult = { ok: true; imageUrl: string | null } | { ok: false; message: string };
+type ImageResult = { ok: true; imageUrl: string | null } | { ok: false; message: string };
 
 /**
  * Envia a imagem como o próprio usuário (a policy de storage.objects, que só deixa o dono do personagem e

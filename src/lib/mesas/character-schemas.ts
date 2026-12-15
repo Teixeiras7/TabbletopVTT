@@ -6,7 +6,7 @@ import { ATTRIBUTES } from "@/lib/catalog/schemas";
 const slug = z.string().min(1).max(80);
 const attribute = z.enum(ATTRIBUTES);
 
-export const careerPickSchema = z.object({
+const careerPickSchema = z.object({
   career: slug,
   variant: slug.optional(),
   skillChoices: z.array(z.array(slug).max(8)).max(6),
@@ -34,7 +34,6 @@ export const advanceSchema = z.object({
   career: slug.optional(),
   variant: slug.optional(),
 });
-export type AdvanceInput = z.infer<typeof advanceSchema>;
 
 const itemText = {
   name: z.string().trim().min(1, "Dê um nome ao item.").max(80, "Nome muito longo (máximo 80)."),

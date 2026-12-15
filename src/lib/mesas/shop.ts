@@ -9,7 +9,7 @@ import type { Attribute, Equipment } from "@/lib/catalog/schemas";
 import { evaluateCharacter } from "@/lib/engine/character";
 import { rollDice } from "@/lib/engine/dice";
 import { DEFAULT_RATES, negotiationRates, priceWith } from "@/lib/engine/shop";
-import { addItem, isCatalogItem, removeOne, type CatalogItem } from "@/lib/engine/inventory";
+import { addItem, isCatalogItem, removeOne } from "@/lib/engine/inventory";
 import { canManage, isTableMember, loadAccess, type Access, type CharacterResult } from "./characters";
 import { choicesSchema, detailsSchema } from "./character-schemas";
 import { sendChatRolls } from "./chat";

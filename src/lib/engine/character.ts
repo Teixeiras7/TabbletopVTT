@@ -62,16 +62,16 @@ export type CharacterDetails = {
 };
 
 /** Passos 1-5 da criação; 6 = progressões de XP. */
-export type CreationError = { step: 1 | 2 | 3 | 4 | 5 | 6; message: string };
+type CreationError = { step: 1 | 2 | 3 | 4 | 5 | 6; message: string };
 
 export type Stage = "hero" | "veteran" | "epic";
 export type DerivedKey = "initiative" | "defense" | "armor" | "willpower" | "commandRange";
-export type Grant = Progression["table"]["hero"][number]["grant"];
+type Grant = Progression["table"]["hero"][number]["grant"];
 /** XP total. Herói até 49, Veterano de 50 a 99, Épico a partir de 100 (decisão do usuário: o livro não diz). */
 export type Progress = { xp: number };
-export const VETERAN_XP = 50;
-export const EPIC_XP = 100;
-export const stageOf = (p: Progress): Stage => (p.xp < VETERAN_XP ? "hero" : p.xp < EPIC_XP ? "veteran" : "epic");
+const VETERAN_XP = 50;
+const EPIC_XP = 100;
+const stageOf = (p: Progress): Stage => (p.xp < VETERAN_XP ? "hero" : p.xp < EPIC_XP ? "veteran" : "epic");
 
 /** Uma progressão escolhida (livro, p. 152). Os campos usados dependem de `grant`/`kind`; o motor confere tudo. */
 export type Advance = {
@@ -139,7 +139,7 @@ export function indexCatalog(c: Catalog): CatalogIndex {
 // ---------- ajudantes ----------
 
 type SkillRef = { skill: string; level: number | null; specialty: string | null };
-export type ChooseGroup = { kind: "military" | "professional"; count: number; options: SkillRef[] };
+type ChooseGroup = { kind: "military" | "professional"; count: number; options: SkillRef[] };
 
 /** Grupos "escolha N entre…" das perícias iniciais, na ordem: militares, depois profissionais. */
 export function chooseGroups(career: Career): ChooseGroup[] {
@@ -237,13 +237,13 @@ export function careerBlockReason(
 
 const NATION_ROOT: Record<string, string> = { cygnarano: "cygnar", khadorano: "khador" };
 /** A nacionalidade informada atende à exigência da carreira (ex.: "Cygnarana" atende "cygnarano")? */
-export function nationalityMatches(required: string, nationality: string) {
+function nationalityMatches(required: string, nationality: string) {
   return slugify(nationality).includes(NATION_ROOT[required] ?? slugify(required));
 }
 
 // ---------- pré-requisitos de habilidade ----------
 
-export type ParsedPrerequisites = {
+type ParsedPrerequisites = {
   attributes: [Attribute, number][];
   skills: [string, number][];
   abilities: string[];
@@ -275,7 +275,7 @@ export function parsePrerequisites(idx: CatalogIndex, text: string | null): Pars
 
 type Owned = { attributes: Record<Attribute, number | null>; skills: Map<string, number>; abilities: Set<string>; archetype: string };
 
-export function meetsPrerequisites(idx: CatalogIndex, text: string | null, owned: Owned) {
+function meetsPrerequisites(idx: CatalogIndex, text: string | null, owned: Owned) {
   const p = parsePrerequisites(idx, text);
   if (p.unknown.length > 0) return false;
   return (
@@ -288,7 +288,7 @@ export function meetsPrerequisites(idx: CatalogIndex, text: string | null, owned
 
 // ---------- montagem ----------
 
-export type SheetSkill = {
+type SheetSkill = {
   slug: string;
   name: string;
   category: Skill["category"];
@@ -465,7 +465,7 @@ export function benefitParamOptions(idx: CatalogIndex, choices: CharacterChoices
 }
 
 /** Listas de magias das carreiras escolhidas (respeitando elemento/religião). */
-export function reachableSpellLists(idx: CatalogIndex, careers: CareerPick[]) {
+function reachableSpellLists(idx: CatalogIndex, careers: CareerPick[]) {
   const lists = new Set<string>();
   for (const p of careers) {
     const career = idx.careers.get(p.career);
@@ -565,7 +565,6 @@ function evaluate(
 
   const assembled = assemble(idx, choices);
   const attrs = baseAttributes(idx, choices);
-  const owned = ownedState(idx, choices, assembled);
 
   // 2 (continuação). Parâmetros do benefício, que dependem das carreiras.
   const benefitSlug = choices.archetypeBenefit;
@@ -719,15 +718,15 @@ export const SPIRAL_ASPECTS = ["FIS", "AGI", "INT"] as const;
 export type SpiralAspect = (typeof SPIRAL_ASPECTS)[number];
 
 /** Círculos desenhados por ramo na ficha do livro (Físico 10, Agilidade 8, Intelecto 8; dois ramos por aspecto). */
-export const SPIRAL_DRAWN_PER_BRANCH: Record<SpiralAspect, number> = { FIS: 5, AGI: 4, INT: 4 };
+const SPIRAL_DRAWN_PER_BRANCH: Record<SpiralAspect, number> = { FIS: 5, AGI: 4, INT: 4 };
 
 /**
  * O livro só diz "dividir o mais igualmente possível entre as duas ramificações" (p. 148) e não diz qual ramo
  * fica com o círculo a mais quando o atributo é ímpar. Decisão provisória: o ramo de número menor.
  */
-export const ODD_EXTRA_GOES_TO_LOWER_BRANCH = true;
+const ODD_EXTRA_GOES_TO_LOWER_BRANCH = true;
 
-export type SpiralBranch = { number: number; aspect: SpiralAspect; capacity: number; drawn: number };
+type SpiralBranch = { number: number; aspect: SpiralAspect; capacity: number; drawn: number };
 
 /** Os 6 ramos numerados (1-2 Físico, 3-4 Agilidade, 5-6 Intelecto), com os círculos disponíveis de cada um. */
 export function spiralBranches(vitality: Record<SpiralAspect, number>): SpiralBranch[] {
@@ -755,7 +754,7 @@ export const WEAKENED_EFFECT: Record<SpiralAspect, string> = {
   INT: "−2 em Defesa e não pode manter magias",
 };
 
-export type AspectStatus = { aspect: SpiralAspect; total: number; remaining: number; weakened: boolean };
+type AspectStatus = { aspect: SpiralAspect; total: number; remaining: number; weakened: boolean };
 
 /** Aspecto sem círculos livres = enfraquecido; todos zerados = debilitado (p. 212). */
 export function spiralStatus(branches: SpiralBranch[], marks: readonly number[]) {
@@ -854,7 +853,7 @@ type ProgressState = {
 };
 
 export type SkillOption = { skill: string; name: string; specialty: string | null; freeSpecialty: boolean; level: number; cap: number };
-export type AdvanceCandidates = {
+type AdvanceCandidates = {
   professional: SkillOption[];
   military: SkillOption[];
   /** `text`: o que a habilidade faz (para escolher sabendo). */

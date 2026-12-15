@@ -109,7 +109,7 @@ function ShopDialog({ tableId, onClose }: { tableId: string; onClose: () => void
               {tab === "buy" ? (
                 <BuyList items={view.items} character={character} isMaster={view.isMaster} busy={busy} act={act} />
               ) : (
-                <Inventory items={view.items} character={character} isMaster={view.isMaster} busy={busy} act={act} />
+                <Inventory character={character} isMaster={view.isMaster} busy={busy} act={act} />
               )}
             </div>
             <p
@@ -455,13 +455,11 @@ function BuyList({
 }
 
 function Inventory({
-  items,
   character,
   isMaster,
   busy,
   act,
 }: {
-  items: Equipment[];
   character: ShopCharacter | null;
   isMaster: boolean;
   busy: string | null;

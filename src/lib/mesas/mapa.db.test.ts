@@ -2,7 +2,7 @@
 // imagem mais estreita que a área padrão; tudo leva TESTE-AUTO e é apagado no fim, mesmo se falhar.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { eq, like } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { characters, gameTableMembers, gameTables, scenes, tokens } from "@/lib/db/schema";
 import { createTestUser, deleteTestUsers } from "@/test/users";

@@ -1,7 +1,7 @@
 // Tabela de Lesões (livro, pp. 212-213): ao ficar incapacitado, 3d6. Alguns resultados pedem 1d6 para o lado.
 import { rollDice, type RandomSource } from "./dice";
 
-export type Injury = { min: number; max: number; name: string; text: string; side?: [string, string] };
+type Injury = { min: number; max: number; name: string; text: string; side?: [string, string] };
 
 const CRITICAL = "Incapacitado e ferido gravemente (morre se não for estabilizado em rodadas = FIS). Estabilizado: incapacitado pelo resto da batalha e recuperação lenta.";
 const SPITTING =

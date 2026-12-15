@@ -118,7 +118,7 @@ export async function joinTableByCode(userId: string, inviteCode: string) {
   return table.id;
 }
 
-export type LeaveResult = "left" | "not_member" | "is_master";
+type LeaveResult = "left" | "not_member" | "is_master";
 
 /** O Mestre não sai da própria mesa: só pode excluí-la. */
 export async function leaveTable(tableId: string, userId: string): Promise<LeaveResult> {

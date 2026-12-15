@@ -184,7 +184,7 @@ export const careerSchema = z
 
 export const connectionSchema = z.object({ slug, name: z.string() }).strict();
 
-export const ACTION_COSTS = ["quick", "attack", "full"] as const;
+const ACTION_COSTS = ["quick", "attack", "full"] as const;
 const actionCost = z.enum(ACTION_COSTS);
 const actionRule = z.object({ kind: z.enum(["ability", "benefit"]), slug, note: z.string() }).strict();
 /** Ações do turno (livro, pp. 201-202) e quais habilidades/benefícios as deixam sem custo (ou mais baratas). */
@@ -254,7 +254,7 @@ export const progressionSchema = z
   })
   .strict();
 
-export type Connection = z.infer<typeof connectionSchema>;
+type Connection = z.infer<typeof connectionSchema>;
 export type Action = z.infer<typeof actionSchema>;
 export type ActionCost = (typeof ACTION_COSTS)[number];
 export type Race = z.infer<typeof raceSchema>;
@@ -326,14 +326,14 @@ const creatureSpell = z
   })
   .strict();
 
-export const creatureVitalitySchema = z.discriminatedUnion("type", [
+const creatureVitalitySchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("valor"), value: z.number().int().positive() }).strict(),
   /** Totais por aspecto lidos da figura; a divisão entre os ramos é a dos personagens (hipótese, plano-combate §6). */
   z.object({ type: z.literal("espiral"), FIS: z.number().int(), AGI: z.number().int(), INT: z.number().int() }).strict(),
 ]);
 
 const stat = z.number().int();
-export const creatureSchema = z
+const creatureSchema = z
   .object({
     slug,
     name: z.string(),
@@ -357,11 +357,10 @@ export const creatureSchema = z
   })
   .strict();
 
-export const creatureFamilySchema = z.object({ slug, name: z.string(), loot: z.string(), knowledge: z.string() }).strict();
+const creatureFamilySchema = z.object({ slug, name: z.string(), loot: z.string(), knowledge: z.string() }).strict();
 export const bestiarySchema = z.object({ families: z.array(creatureFamilySchema), creatures: z.array(creatureSchema) }).strict();
 
-export type Creature = z.infer<typeof creatureSchema>;
+type Creature = z.infer<typeof creatureSchema>;
 export type CreatureVitality = z.infer<typeof creatureVitalitySchema>;
-export type Bestiary = z.infer<typeof bestiarySchema>;
 /** Como fica no banco (tabela `criaturas`): a ficha com Espólios e Conhecimento da família. */
 export type CreatureEntry = Creature & { loot: string; knowledge: string };

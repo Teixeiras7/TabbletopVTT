@@ -136,7 +136,7 @@ function SpellsDialog({ tableId, onClose }: { tableId: string; onClose: () => vo
   );
 }
 
-export function SpellRow({ spell, open, onToggle }: { spell: Spell; open: boolean; onToggle: () => void }) {
+function SpellRow({ spell, open, onToggle }: { spell: Spell; open: boolean; onToggle: () => void }) {
   const stats: [string, string][] = [
     ["Custo", `${spell.cost}${spell.costVariable ? "+" : ""}`],
     ["ALC", dash(spell.range)],

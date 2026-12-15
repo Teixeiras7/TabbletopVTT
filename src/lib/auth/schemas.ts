@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const emailSchema = z
+const emailSchema = z
   .string()
   .trim()
   .min(1, "Informe seu e-mail.")
@@ -11,7 +11,7 @@ export const emailSchema = z
  * rígido que o mínimo configurado no projeto Supabase (padrão: 6), senão o
  * formulário aceitaria senhas que a API rejeitaria.
  */
-export const passwordSchema = z
+const passwordSchema = z
   .string()
   .min(8, "A senha precisa ter pelo menos 8 caracteres.")
   .regex(/[a-zA-Z]/, "A senha precisa ter pelo menos uma letra.")

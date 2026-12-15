@@ -2,7 +2,7 @@
 // (reduzir antes de enviar) e pelo servidor (conferir o que chegou). Os caminhos e limites são os mesmos que as
 // policies e os buckets exigem (migration 0025).
 
-export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
 
 /** Por tipo de imagem: bucket, maior lado depois de reduzir e tamanho máximo aceito (igual ao `file_size_limit`). */

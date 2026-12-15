@@ -2,7 +2,7 @@
 // IMAGE_KINDS[kind].maxBytes). WebP 0,85; se o navegador não gerar WebP (Safari antigo), cai para JPEG 0,85.
 import { IMAGE_KINDS, MAX_ORIGINAL_BYTES, fitWithin, megabytes, type ImageKind } from "./images";
 
-export type PreparedImage = { ok: true; file: File } | { ok: false; message: string };
+type PreparedImage = { ok: true; file: File } | { ok: false; message: string };
 
 function toBlob(canvas: HTMLCanvasElement, type: string) {
   return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85));

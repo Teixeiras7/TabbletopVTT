@@ -4,7 +4,7 @@ import { seenTurn, type CombatState } from "@/lib/engine/combat";
 // resto (sceneView) e aplica. Uma busca por vez; aviso no meio marca "buscar de novo"; resposta mais velha que a
 // já aplicada é descartada (buscas podem voltar fora de ordem).
 
-export type SyncState = { applied: number; seen: number; loading: boolean; again: boolean };
+type SyncState = { applied: number; seen: number; loading: boolean; again: boolean };
 type Step = { state: SyncState; fetch: boolean };
 
 export const initialSync = (version: number): SyncState => ({ applied: version, seen: version, loading: false, again: false });

@@ -17,7 +17,7 @@ import { NotesTab } from "./sheet-notes";
 import { PersonalTab } from "./sheet-personal";
 import { SkillsTab } from "./sheet-skills";
 
-export const SHEET_TABS = [
+const SHEET_TABS = [
   ["ficha", "Ficha"],
   ["combate", "Combate"],
   ["pericias", "Perícias"],

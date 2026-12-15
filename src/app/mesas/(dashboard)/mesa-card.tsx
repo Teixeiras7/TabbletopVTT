@@ -5,7 +5,7 @@ import type { MesaRole } from "@/lib/mesas/roles";
 import { RoleBadge } from "@/components/role-badge";
 import { MesaSettingsDialog } from "./mesa-settings-dialog";
 
-export type MesaCardData = {
+type MesaCardData = {
   id: string;
   name: string;
   description: string | null;

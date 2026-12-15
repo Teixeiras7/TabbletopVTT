@@ -1,12 +1,11 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { mesaIdSchema } from "@/lib/mesas/schemas";
 import { IMAGE_KINDS } from "@/lib/mesas/images";
 import { LIMITS } from "@/lib/mesas/limits";
-import { readImage, storagePath, uploadImage } from "@/lib/mesas/storage";
+import { readImage, uploadImage } from "@/lib/mesas/storage";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { giveXp, listXp, type XpCharacter } from "@/lib/mesas/xp";
 import {

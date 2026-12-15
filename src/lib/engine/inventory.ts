@@ -3,8 +3,7 @@ import type { Career, KitEntry } from "@/lib/catalog/schemas";
 import type { InventoryItem } from "@/lib/db/schema";
 import type { CharacterChoices } from "./character";
 
-export type CatalogItem = Extract<InventoryItem, { id: string }>;
-export type CustomItem = Extract<InventoryItem, { custom: string }>;
+type CatalogItem = Extract<InventoryItem, { id: string }>;
 
 export const isCatalogItem = (i: InventoryItem): i is CatalogItem => "id" in i;
 /** Chave única de uma linha do inventário. */
