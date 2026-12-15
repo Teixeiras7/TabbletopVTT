@@ -30,9 +30,25 @@ export type SeenTurn = { round: number; entry: EntryKey };
 /** "personagem:<id>" ou "criatura:<id>": para conjuntos de quem está no mapa e comparações. */
 export const entryKey = (i: EntryKey) => `${i.tipo}:${i.id}`;
 
+/** A entrada da vez: a única conta de "de quem é a vez" (undefined com a ordem vazia ou, na visão do jogador, na vez
+ * de uma criatura oculta). */
+export const currentEntry = (state: CombatState): Initiative | undefined => (state.hiddenTurn ? undefined : state.order[state.turn]);
+
+/** É a vez deste personagem ou criatura? */
+export function isTurnOf(state: CombatState, entry: EntryKey): boolean {
+  const current = currentEntry(state);
+  return !!current && current.tipo === entry.tipo && current.id === entry.id;
+}
+
+/** Só os campos do combate gravado (nada de fora, como o `hiddenTurn` da visão do jogador, passa de um turno ao outro). */
+const stored = (state: CombatState, change: Pick<CombatState, "round" | "turn" | "order">): CombatState => ({
+  ...change,
+  ...(state.surprise && { surprise: state.surprise }),
+});
+
 /** A vez atual do combate (null se a ordem está vazia ou, para o jogador, se a vez é de uma criatura oculta). */
 export function seenTurn(state: CombatState): SeenTurn | null {
-  const current = state.hiddenTurn ? undefined : state.order[state.turn];
+  const current = currentEntry(state);
   return current ? { round: state.round, entry: { tipo: current.tipo, id: current.id } } : null;
 }
 
@@ -90,8 +106,8 @@ export function nextTurn(state: CombatState, onMap: Set<string>, joining: Initia
   // O próximo é o primeiro da ordem antiga, depois do da vez, que continua no mapa: na ordem nova, a posição dele é
   // quantos dos que ficaram estavam até a vez (inclusive). Vale também quando o da vez saiu do mapa.
   const next = state.order.slice(0, state.turn + 1).filter(stays).length;
-  if (next < order.length) return { ...state, turn: next, order };
-  return { ...state, round: state.round + 1, turn: 0, order: insert(order, joining) };
+  if (next < order.length) return stored(state, { round: state.round, turn: next, order });
+  return stored(state, { round: state.round + 1, turn: 0, order: insert(order, joining) });
 }
 
 /** Encerrar este turno vira a rodada? (Quem chegou no meio só rola iniciativa quando vira.) */
@@ -105,9 +121,9 @@ export function endsRound(state: CombatState, onMap: Set<string>) {
  */
 export function setTotal(state: CombatState, key: string, total: number): CombatState | null {
   if (!Number.isInteger(total) || total < 0 || total > 99 || !state.order.some((i) => entryKey(i) === key)) return null;
-  const current = state.order[state.turn];
+  const current = currentEntry(state);
   const order = state.order.map((i) => (entryKey(i) === key ? { ...i, total } : i)).sort((a, b) => b.total - a.total); // sort estável
-  return { ...state, turn: current ? order.findIndex((i) => entryKey(i) === entryKey(current)) : 0, order };
+  return stored(state, { round: state.round, turn: current ? order.findIndex((i) => entryKey(i) === entryKey(current)) : 0, order });
 }
 
 /**
@@ -116,7 +132,7 @@ export function setTotal(state: CombatState, key: string, total: number): Combat
  */
 export function combatFor(state: CombatState, visible: (i: Initiative) => boolean): CombatState {
   const order = state.order.filter(visible);
-  const current = state.order[state.turn];
+  const current = currentEntry(state);
   const passed = state.order.slice(0, state.turn).filter(visible).length;
   const view: CombatState = { round: state.round, turn: passed, order, ...(state.surprise && { surprise: state.surprise }) };
   return current && !visible(current) ? { ...view, hiddenTurn: true } : view;

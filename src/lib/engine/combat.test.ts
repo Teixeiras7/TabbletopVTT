@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { combatFor, endsRound, entryKey, isSeenTurn, nextTurn, raceInitiativeBonus, rollInitiative, seenTurn, setTotal, type CombatState, type Initiative } from "./combat";
+import { combatFor, currentEntry, endsRound, entryKey, isSeenTurn, isTurnOf, nextTurn, raceInitiativeBonus, rollInitiative, seenTurn, setTotal, type CombatState, type Initiative } from "./combat";
 
 /** Dados viciados: devolve os valores em sequência (1d6 = floor(r * 6) + 1). */
 const dice = (...faces: number[]) => {
@@ -177,5 +177,33 @@ describe("rodada surpresa (p. 197)", () => {
   it("corrigir um total e a visão do jogador não perdem a surpresa", () => {
     expect(setTotal(s, "personagem:B", 30)!.surprise).toEqual({ side: "personagens" });
     expect(combatFor(s, () => true).surprise).toEqual({ side: "personagens" });
+  });
+});
+
+describe("de quem é a vez (uma conta só)", () => {
+  const s: CombatState = { round: 2, turn: 1, order: [i("a", 20), c("t", 15), i("b", 10)] };
+
+  it("a entrada da vez; nenhuma com a ordem vazia ou, na visão do jogador, na vez de uma criatura oculta", () => {
+    expect(currentEntry(s)?.id).toBe("t");
+    expect(currentEntry({ round: 1, turn: 0, order: [] })).toBeUndefined();
+    expect(currentEntry({ ...s, hiddenTurn: true })).toBeUndefined();
+  });
+
+  it("é a vez de tal personagem ou criatura? (tipo e id juntos)", () => {
+    expect(isTurnOf(s, { tipo: "criatura", id: "t" })).toBe(true);
+    expect(isTurnOf(s, { tipo: "personagem", id: "t" })).toBe(false);
+    expect(isTurnOf(s, { tipo: "personagem", id: "a" })).toBe(false);
+    expect(isTurnOf({ ...s, hiddenTurn: true }, { tipo: "criatura", id: "t" })).toBe(false);
+  });
+});
+
+describe("o estado gravado do combate só leva os campos dele", () => {
+  it("passar a vez e corrigir um total não carregam campos de fora (ex.: hiddenTurn da visão do jogador); a surpresa fica", () => {
+    const dirty = { round: 1, turn: 0, order: [i("a", 20), i("b", 10)], surprise: { side: "personagens" as const }, hiddenTurn: true as const, extra: 1 };
+    const all = on("personagem:a", "personagem:b");
+    expect(nextTurn(dirty, all, [])).toEqual({ round: 1, turn: 1, order: dirty.order, surprise: { side: "personagens" } });
+    expect(Object.keys(nextTurn({ ...dirty, turn: 1 }, all, [])).sort()).toEqual(["order", "round", "surprise", "turn"]);
+    expect(Object.keys(setTotal(dirty, "personagem:b", 30)!).sort()).toEqual(["order", "round", "surprise", "turn"]);
+    expect(Object.keys(nextTurn({ round: 1, turn: 0, order: [i("a"), i("b", 5)] }, all, [])).sort()).toEqual(["order", "round", "turn"]);
   });
 });

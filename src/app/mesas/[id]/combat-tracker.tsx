@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChevronDown, EyeOff, Swords } from "lucide-react";
 import { confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
-import { entryKey, seenTurn, type CombatState, type Initiative } from "@/lib/engine/combat";
+import { currentEntry, entryKey, seenTurn, type CombatState, type Initiative } from "@/lib/engine/combat";
 import type { TokenView } from "@/lib/mesas/tokens";
 import { offline, safe } from "@/lib/offline";
 import { cn } from "@/lib/utils";
@@ -49,7 +49,7 @@ export function CombatTracker({
 
   if (!combat) return null;
 
-  const current = combat.hiddenTurn ? undefined : combat.order[combat.turn];
+  const current = currentEntry(combat);
   const owner = current?.tipo === "personagem" ? tokens.find((t) => t.characterId === current.id)?.ownerId : undefined;
   const canEnd = !!current && (isMaster || owner === currentUserId);
   const hiddenEntry = (i: Initiative) => i.tipo === "criatura" && !!tokens.find((t) => t.instanceId === i.id)?.hidden;

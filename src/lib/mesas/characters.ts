@@ -21,6 +21,7 @@ import {
   type CharacterDetails,
   type CharacterSheet,
 } from "@/lib/engine/character";
+import { isTurnOf } from "@/lib/engine/combat";
 import { rollDice } from "@/lib/engine/dice";
 import { rollInjury } from "@/lib/engine/injury";
 import type { Attribute } from "@/lib/catalog/schemas";
@@ -597,7 +598,7 @@ async function combatStatus(characterId: string) {
     .innerJoin(combats, eq(tokens.sceneId, combats.sceneId))
     .where(eq(tokens.characterId, characterId));
   const combat = rows.map((r) => r.combat).find((c) => c?.order.some((i) => i.tipo === "personagem" && i.id === characterId));
-  return { inCombat: !!combat, myTurn: combat?.order[combat.turn]?.tipo === "personagem" && combat.order[combat.turn]?.id === characterId };
+  return { inCombat: !!combat, myTurn: !!combat && isTurnOf(combat, { tipo: "personagem", id: characterId }) };
 }
 
 async function casterOf(characterId: string, userId: string) {

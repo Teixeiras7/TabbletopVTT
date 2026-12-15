@@ -6,7 +6,7 @@ import { characters, combats, creatureInstances, gameTables, scenes, tokens } fr
 import { getCatalogIndex, getCreatures } from "@/lib/catalog/db";
 import { evaluateCharacter, type CatalogIndex } from "@/lib/engine/character";
 import { creatureLabel } from "@/lib/engine/creature";
-import { endsRound, entryKey, isSeenTurn, nextTurn, raceInitiativeBonus, rollInitiative, setTotal, type AmbushSide, type CombatState, type Initiative, type SeenTurn } from "@/lib/engine/combat";
+import { currentEntry, endsRound, entryKey, isSeenTurn, nextTurn, raceInitiativeBonus, rollInitiative, setTotal, type AmbushSide, type CombatState, type Initiative, type SeenTurn } from "@/lib/engine/combat";
 import { sendChatRolls } from "./chat";
 import { isTableMember, startTurnState, turnStartState } from "./characters";
 import { choicesSchema, detailsSchema } from "./character-schemas";
@@ -108,7 +108,7 @@ async function save(sceneId: string, seen: CombatState, combat: CombatState | nu
  * ações do turno da instância zeram (o dano fica). Assim o aviso da vez nunca chega antes das ações zeradas.
  */
 async function saveTurn(sceneId: string, seen: CombatState | null, next: CombatState) {
-  const current = next.order[next.turn];
+  const current = currentEntry(next);
   const characterId = current?.tipo === "personagem" ? current.id : null;
   const instanceId = current?.tipo === "criatura" ? current.id : null;
   const start = characterId ? await turnStartState(characterId) : null;
@@ -162,7 +162,7 @@ export async function endTurn(sceneId: string, userId: string, seen: SeenTurn): 
   const [scene, map] = await Promise.all([sceneInfo(sceneId), onMap(sceneId)]);
   if (!scene?.combat) return { ok: false, error: "Não há combate." };
   if (!isSeenTurn(scene.combat, seen)) return CHANGED;
-  const current = scene.combat.order[scene.combat.turn];
+  const current = currentEntry(scene.combat);
   const owner = current?.tipo === "personagem" ? map.people.find((f) => f.id === current.id)?.ownerId : undefined;
   // O dono só enquanto participa da mesa: quem saiu ou foi expulso não encerra mais o turno do personagem.
   const allowed = scene.ownerId === userId || (!!owner && owner === userId && (await isTableMember(scene.tableId, userId)));
