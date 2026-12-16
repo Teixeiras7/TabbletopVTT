@@ -9,6 +9,7 @@ import { updateCharacterStateAction } from "./character-actions";
 import { createSheetSync } from "./sheet-sync";
 import { AbilitiesTab } from "./sheet-abilities";
 import { AdvanceBadge } from "./sheet-advance";
+import { seenOf } from "@/lib/mesas/seen-state";
 import { CombatTab } from "./sheet-combat";
 import { EquipmentTab } from "./sheet-equipment";
 import { SpellsTab } from "./sheet-spells";
@@ -86,6 +87,9 @@ export function CharacterSheetView({
   }
   const changeMarks = (next: number[]) => sync.set(view.id, "marks", next, hooks);
   const changeActions = (next: TurnSpend[]) => sync.set(view.id, "actionsUsed", next, hooks);
+  // Equipar, sacar e recarregar: o servidor decide; a tela só mostra custo e motivo (mesmas regras, equip-view).
+  const equipCtx = { ...view.combat, isMaster: view.isMaster, actionsUsed, actions: view.actions };
+  const equipSeen = seenOf({ magic: null, actionsUsed, equipped: view.equipped });
 
   return (
     <Tabs value={tab} onValueChange={onTabChange} className="@container">
@@ -106,10 +110,22 @@ export function CharacterSheetView({
         <FichaTab view={view} name={details.name} sheet={sheet} imageUrl={imageUrl} />
       </TabsContent>
       <TabsContent value="combate">
-        <CombatTab characterId={view.id} sheet={sheet} actions={view.actions} marks={marks} onMarks={changeMarks} actionsUsed={actionsUsed} onActionsUsed={changeActions} />
+        <CombatTab
+          characterId={view.id}
+          sheet={sheet}
+          actions={view.actions}
+          marks={marks}
+          onMarks={changeMarks}
+          actionsUsed={actionsUsed}
+          onActionsUsed={changeActions}
+          gear={view}
+          ctx={equipCtx}
+          seen={equipSeen}
+          onChanged={onChanged}
+        />
       </TabsContent>
       <TabsContent value="equipamentos">
-        <EquipmentTab characterId={view.id} money={view.money} equipment={view.equipment} onChanged={onChanged} />
+        <EquipmentTab characterId={view.id} money={view.money} equipment={view.equipment} equipped={view.equipped} ctx={equipCtx} seen={equipSeen} onChanged={onChanged} />
       </TabsContent>
       <TabsContent value="pericias">
         <SkillsTab sheet={sheet} characterId={view.id} />

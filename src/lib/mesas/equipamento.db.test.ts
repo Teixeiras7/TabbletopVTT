@@ -74,6 +74,15 @@ describe("fora de combate", () => {
     expect(await spent(id)).toEqual([]);
   });
 
+  it("a ficha diz o que se equipa e como, o combate (fora) e os custos de cada botão da arma", async () => {
+    const id = await newCharacter({ equipment: { armor: null, items: [{ key: PISTOL }], loose: {} } });
+    const v = await view(id);
+    expect(Object.fromEntries(v.equipment.map((r) => [r.key, r.equip]))).toEqual({ [PISTOL]: "item", [HEAVY_ARMOR]: "armor", [AMMO]: null });
+    expect(v.combat).toEqual({ inCombat: false, myTurn: false });
+    expect(v.weapons[0]!.ops).toMatchObject({ draw: { actions: ["pegar-item"] }, ammo: [{ key: AMMO, rounds: 5 }] });
+    expect(v.shield).toBe(0);
+  });
+
   it("vestir armadura muda ARM, DEF e VEL na ficha (e a Iniciativa, que soma VEL)", async () => {
     const id = await newCharacter();
     const before = (await view(id)).sheet!.derived;
@@ -153,6 +162,11 @@ describe("em combate", () => {
     ]);
     expect((await startCombat(sceneId, master)).ok).toBe(true);
     [first, second] = (await combat())!.order.map((i) => i.id) as [string, string];
+  });
+
+  it("a ficha sabe se é a vez do personagem", async () => {
+    expect((await view(first)).combat).toEqual({ inCombat: true, myTurn: true });
+    expect((await view(second)).combat).toEqual({ inCombat: true, myTurn: false });
   });
 
   it("na vez do personagem, sacar gasta a ação rápida junto com o equipamento", async () => {

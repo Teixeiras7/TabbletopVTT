@@ -83,7 +83,8 @@ export const CARD_GRID = "grid gap-2 @xl:grid-cols-2 @6xl:grid-cols-3"; // pela 
 
 /**
  * Cartão padrão da ficha (Habilidades, Ações, Equipamentos): nome e um texto curto à direita; clicar no nome abre ou
- * fecha o detalhe. `actions` fica à direita, fora da área de clique (ex.: Usar, quantidade).
+ * fecha o detalhe. `actions` fica à direita, fora da área de clique (ex.: Usar, quantidade). `footer` fica sempre à
+ * vista embaixo, aberto ou fechado (ex.: Equipar, Sacar, com o custo e o motivo quando indisponível).
  */
 export function ExpandCard({
   title,
@@ -91,6 +92,7 @@ export function ExpandCard({
   open,
   onToggle,
   actions,
+  footer,
   children,
 }: {
   title: React.ReactNode;
@@ -98,6 +100,7 @@ export function ExpandCard({
   open: boolean;
   onToggle: () => void;
   actions?: React.ReactNode;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -110,6 +113,7 @@ export function ExpandCard({
         {actions && <div className="flex shrink-0 items-center pr-2">{actions}</div>}
       </div>
       {open && <div className="px-3 pb-3 text-sm text-muted-foreground">{children}</div>}
+      {footer && <div className="mt-auto border-t border-border/60 px-3 py-2">{footer}</div>}
     </div>
   );
 }

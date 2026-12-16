@@ -35,6 +35,8 @@ const equipable = (items: Items, key: string) => {
   const s = statsOf(items, key);
   return !!s && !!(s.weapon || s.shield || s.gear || s.noArmor);
 };
+/** Como o item entra no equipamento: armadura (veste), item (equipa) ou nada. */
+export const equipKind = (items: Items, key: string): "armor" | "item" | null => (statsOf(items, key)?.armor ? "armor" : equipable(items, key) ? "item" : null);
 const handsUsed = (h: Hand | undefined) => (h === "both" ? 2 : h ? 1 : 0);
 
 /**
@@ -308,6 +310,34 @@ function reloadCost(e: Equipment, items: Items, ammo: NonNullable<WeaponMode["am
   if (FIREARM_AMMO.includes(ammo.type) && hasGear(e, items, "bandoleira-de-municao")) return { actions: ["recarregar"], reason: "bandoleira de munição" };
   if (QUIVER_AMMO.includes(ammo.type) && hasGear(e, items, "aljava")) return { actions: ["recarregar"], reason: "aljava" };
   return { actions: ["pegar-item", "recarregar"], reason: null };
+}
+
+/** O que a aba Combate mostra em cada botão da arma antes do clique: custo de sacar, guardar e recarregar, munições e o par do cinto. */
+export type WeaponOps = {
+  hands: WeaponMode["hands"];
+  draw: EquipCost;
+  stow: EquipCost;
+  /** Null: a arma não usa munição. */
+  reload: EquipCost | null;
+  /** Munições do inventário que servem (o jogador escolhe quando houver mais de uma). */
+  ammo: { key: string; name: string; rounds: number }[];
+  /** Com cinto para arma: a outra pistola guardada, para sacar as duas com uma ação rápida. */
+  pairWith: number | null;
+};
+
+export function weaponOps(e: Equipment, inventory: InventoryItem[], items: Items, index: number): WeaponOps {
+  const it = e.items[index]!;
+  const mode = statsOf(items, it.key)?.weapon?.[0];
+  const ammo = statsOf(items, it.key)?.weapon?.find((m) => m.ammo)?.ammo;
+  const pair = !it.hand && hasGear(e, items, "cinto-para-arma") && isPistol(items, it.key) ? e.items.findIndex((x, i) => i !== index && !x.hand && isPistol(items, x.key)) : -1;
+  return {
+    hands: mode?.hands ?? 1,
+    draw: drawCost(e, items, it.key),
+    stow: { actions: ["guardar-item"], reason: null },
+    reload: ammo ? reloadCost(e, items, ammo) : null,
+    ammo: ammo ? ammoFor(ammo.type, inventory, e.loose, items) : [],
+    pairWith: pair === -1 ? null : pair,
+  };
 }
 
 /** Aplica uma operação: devolve o estado novo (validado) e o custo, ou o motivo da recusa. */

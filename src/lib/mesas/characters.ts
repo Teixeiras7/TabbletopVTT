@@ -23,7 +23,7 @@ import {
   type CharacterSheet,
 } from "@/lib/engine/character";
 import { isTurnOf } from "@/lib/engine/combat";
-import { applyEquipOp, applyEquipment, armorEffects, equipOpSchema, readEquipment, weaponLines, type Equipment as EquipState, type EquipCost, type WeaponLine } from "@/lib/engine/equipment";
+import { applyEquipOp, applyEquipment, armorEffects, equipKind, equipOpSchema, readEquipment, shieldBonus, weaponLines, weaponOps, type Equipment as EquipState, type EquipCost, type WeaponLine, type WeaponOps } from "@/lib/engine/equipment";
 import { rollDice } from "@/lib/engine/dice";
 import { rollInjury } from "@/lib/engine/injury";
 import type { Attribute } from "@/lib/catalog/schemas";
@@ -211,13 +211,19 @@ export type CharacterView = {
   equipped: EquipState;
   /** Armadura vestida com os modificadores que valem (Suportar Carga incluída); já somados em `sheet`. */
   armor: ReturnType<typeof armorEffects>;
-  /** Armas e escudos equipados, com ACO/ADI, POD e munição, para a aba Combate. */
-  weapons: WeaponLine[];
+  /** Armas e escudos equipados, com ACO/ADI, POD e munição, e o custo de cada botão (sacar, guardar, recarregar). */
+  weapons: (WeaponLine & { ops: WeaponOps })[];
+  /** +ARM contra ataques de frente, com um escudo na mão (p. 248); 0 sem escudo. */
+  shield: number;
+  /** Em combate? É a vez dele? (a tela diz o motivo de um botão indisponível; quem decide é o servidor). */
+  combat: { inCombat: boolean; myTurn: boolean };
 };
 
 export type EquipmentRow = {
   key: string;
   qty: number;
+  /** Veste (armadura), equipa (arma, escudo, acessório) ou nada. */
+  equip: "armor" | "item" | null;
   custom: boolean;
   name: string;
   description: string;
@@ -265,12 +271,14 @@ export async function getCharacter(characterId: string, userId: string): Promise
     equipment: a.inventory.map((i): EquipmentRow => {
       const item = isCatalogItem(i) ? items.get(i.id) : undefined;
       return isCatalogItem(i)
-        ? { key: i.id, qty: i.qty, custom: false, name: item?.name ?? i.id, description: "", category: item?.category ?? null, details: item?.details ?? null, sourcePage: item?.sourcePage ?? null, price: null }
-        : { key: i.custom, qty: i.qty, custom: true, name: i.name, description: i.description, category: null, details: null, sourcePage: null, price: i.price ?? null };
+        ? { key: i.id, qty: i.qty, equip: equipKind(items, i.id), custom: false, name: item?.name ?? i.id, description: "", category: item?.category ?? null, details: item?.details ?? null, sourcePage: item?.sourcePage ?? null, price: null }
+        : { key: i.custom, qty: i.qty, equip: null, custom: true, name: i.name, description: i.description, category: null, details: null, sourcePage: null, price: i.price ?? null };
     }),
     equipped,
     armor: armorEffects(equipped, items, !!sheet?.abilities.some((x) => x.slug === "suportar-carga")),
-    weapons: sheet ? weaponLines(equipped, a.inventory, items, sheet) : [],
+    weapons: sheet ? weaponLines(equipped, a.inventory, items, sheet).map((w) => ({ ...w, ops: weaponOps(equipped, a.inventory, items, w.index) })) : [],
+    shield: sheet ? shieldBonus(equipped, items, Math.max(0, ...sheet.skills.filter((x) => x.slug === "escudo").map((x) => x.level))) : 0,
+    combat: await combatStatus(characterId),
   };
 }
 

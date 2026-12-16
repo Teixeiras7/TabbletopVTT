@@ -16,7 +16,11 @@ import {
   type TurnSpend,
 } from "@/lib/engine/character";
 import { cn } from "@/lib/utils";
+import type { CharacterView } from "@/lib/mesas/characters";
+import { handsText, weaponControls, type EquipCtx } from "@/lib/mesas/equip-view";
+import type { SeenState } from "@/lib/mesas/seen-state";
 import { CARD_GRID, DerivedStats, ExpandCard, Section, useOpenSet } from "./sheet-ficha";
+import { EquipButtons, EquipStatus, EquippedBadge, useEquip } from "./sheet-equip-buttons";
 import { rollInjuryAction } from "./character-actions";
 import { VitalitySpiral } from "./vitality-spiral";
 
@@ -40,8 +44,17 @@ export function CombatTab({
   onMarks,
   actionsUsed,
   onActionsUsed,
+  gear,
+  ctx,
+  seen,
+  onChanged,
 }: {
   characterId: string;
+  /** Equipamento como a ficha mostra: vestido, armas com custo de cada botão, escudo. */
+  gear: Pick<CharacterView, "equipped" | "weapons" | "armor" | "shield">;
+  ctx: EquipCtx;
+  seen: SeenState;
+  onChanged: () => void;
   sheet: CharacterSheet;
   actions: ActionRow[];
   marks: number[];
@@ -111,8 +124,12 @@ export function CombatTab({
         </Section>
       </div>
 
-      <Section title="Armas">
-        <p className="text-sm text-muted-foreground">Nenhuma arma equipada.</p>
+      <Section title="Armadura e escudo">
+        <ArmorLine gear={gear} />
+      </Section>
+
+      <Section title="Armas" count={gear.weapons.length}>
+        <WeaponCards characterId={characterId} gear={gear} ctx={ctx} seen={seen} onChanged={onChanged} />
       </Section>
 
       <Section title="Ações">
@@ -181,3 +198,116 @@ export function Chip({ tag, text, bad = false }: { tag: string; text: string; ba
     </span>
   );
 }
+
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+
+/** Armadura vestida (os números já estão somados na faixa de cima) e o escudo, que só vale de frente (p. 248). */
+function ArmorLine({ gear }: { gear: Pick<CharacterView, "armor" | "shield"> }) {
+  const a = gear.armor;
+  return (
+    <div className="space-y-1.5 text-sm">
+      {a ? (
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <span className="font-medium">{a.name}</span>
+          <dl className="flex gap-3 text-muted-foreground tabular-nums">
+            {(
+              [
+                ["ARM", a.arm],
+                ["DEF", a.def],
+                ["VEL", a.vel],
+              ] as const
+            ).map(([k, v]) => (
+              <Num key={k} k={k} v={signed(v)} />
+            ))}
+          </dl>
+        </div>
+      ) : (
+        <p className="text-muted-foreground">Sem armadura vestida. Vista na aba Equipamentos.</p>
+      )}
+      {gear.shield > 0 && <p className="text-muted-foreground">Escudo na mão: {signed(gear.shield)} ARM contra ataques de frente (aplicado nos ataques).</p>}
+    </div>
+  );
+}
+
+const HAND_LABEL = { main: "Mão principal", off: "Outra mão", both: "Duas mãos" } as const;
+
+/** Armas equipadas: ACO/ADI, POD, alcance e munição; sacar, guardar e recarregar com o custo do turno. */
+function WeaponCards({ characterId, gear, ctx, seen, onChanged }: { characterId: string; gear: Pick<CharacterView, "equipped" | "weapons">; ctx: EquipCtx; seen: SeenState; onChanged: () => void }) {
+  const equip = useEquip(characterId, seen, onChanged);
+  const [open, toggle] = useOpenSet();
+  if (gear.weapons.length === 0) {
+    return (
+      <>
+        <EquipStatus text={equip.status} />
+        <p className="text-sm text-muted-foreground">Nenhuma arma equipada. Equipe na aba Equipamentos.</p>
+      </>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <EquipStatus text={equip.status} />
+      <p className="text-xs text-muted-foreground">{handsText(gear.equipped)}</p>
+      <ul className={CARD_GRID}>
+        {gear.weapons.map((w) => {
+          // Chave estável: item e número da cópia (o índice muda quando um item sai do equipamento).
+          const card = `${w.key}#${gear.equipped.items.slice(0, w.index).filter((x) => x.key === w.key).length}`;
+          const buttons = weaponControls(w, gear.equipped, ctx);
+          return (
+            <li key={card}>
+              <ExpandCard
+                open={open.has(card)}
+                onToggle={() => toggle(card)}
+                title={<span className="block truncate">{w.name}</span>}
+                aside={w.inHand ? <EquippedBadge text={HAND_LABEL[w.inHand]} /> : "Guardada"}
+                footer={
+                  <div className="space-y-2">
+                    <WeaponNumbers w={w} />
+                    <EquipButtons name={w.name} buttons={buttons} busy={equip.busy} error={equip.errorFor(card)} onRun={(b) => equip.run(card, b.op, `${b.label} ${w.name}`)} />
+                  </div>
+                }
+              >
+                {w.modes.length > 1 ? <p>Modos: {w.modes.map((m) => m.label).filter(Boolean).join(" · ")}.</p> : <p>Números do livro, já com o atributo e a perícia.</p>}
+              </ExpandCard>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function WeaponNumbers({ w }: { w: CharacterView["weapons"][number] }) {
+  return (
+    <div className="space-y-1 text-xs text-muted-foreground">
+      {w.modes.map((m, i) => (
+        <dl key={i} className="flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+          {m.label && <span className="w-full text-[11px] tracking-wide uppercase">{m.label}</span>}
+          <Num k={m.kind} v={signed(m.attack)} />
+          {m.damage !== null && <Num k={m.pod !== null && m.damage !== m.pod ? "P+F" : "POD"} v={String(m.damage)} />}
+          {m.reach && <Num k="Alcance" v="sim" />}
+          {m.range && <Num k="Dist." v={`${m.range.effective}″${m.range.extreme ? ` / ${m.range.extreme}″` : ""}`} />}
+          {m.aoe !== null && <Num k="ADE" v={`${m.aoe}″`} />}
+        </dl>
+      ))}
+      {w.ammo && (
+        <p>
+          Carregada:{" "}
+          <span className="text-foreground tabular-nums">
+            {w.ammo.loaded} de {w.ammo.capacity}
+          </span>
+          {w.ops.ammo.length > 0 && ` · no inventário: ${w.ops.ammo.map((a) => `${a.name} (${a.rounds})`).join(", ")}`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Num({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="flex gap-1">
+      <dt>{k}</dt>
+      <dd className="text-foreground">{v}</dd>
+    </div>
+  );
+}
+

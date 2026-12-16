@@ -12,6 +12,7 @@ import {
   shieldBonus,
   validateEquipment,
   weaponLines,
+  weaponOps,
   type Equipment,
 } from "./equipment";
 
@@ -332,3 +333,35 @@ describe("munição e recarga (pp. 201, 254, 264)", () => {
     expect(r.ok && r.equipment.items[0]!.loaded).toBe(4);
   });
 });
+
+describe("custos de cada botão da arma, antes do clique (aba Combate)", () => {
+  const AMMO = "municao-leve-revestimento-de-papel-5-tiros";
+  it("pistola guardada: sacar e guardar 1 rápida; recarregar pega a munição e recarrega; munição que serve com os tiros", () => {
+    const o = weaponOps(eq({ items: [{ key: "pistola" }] }), inv(["pistola", 1], [AMMO, 2]), items, 0);
+    expect(o).toEqual({
+      hands: 1,
+      draw: { actions: ["pegar-item"], reason: null },
+      stow: { actions: ["guardar-item"], reason: null },
+      reload: { actions: ["pegar-item", "recarregar"], reason: null },
+      ammo: [{ key: AMMO, name: items.get(AMMO)!.name, rounds: 10 }],
+      pairWith: null,
+    });
+  });
+
+  it("bandoleira de munição barateia a recarga; arma sem munição não recarrega", () => {
+    const e = eq({ items: [{ key: "pistola" }, { key: "bandoleira-de-municao" }, { key: "espada" }] });
+    const i = inv(["pistola", 1], ["bandoleira-de-municao", 1], ["espada", 1]);
+    expect(weaponOps(e, i, items, 0).reload).toEqual({ actions: ["recarregar"], reason: "bandoleira de munição" });
+    expect(weaponOps(e, i, items, 2).reload).toBeNull();
+  });
+
+  it("lâmina retrátil saca sem ação; com cinto para arma, uma pistola guardada aponta a outra para sacar as duas", () => {
+    expect(weaponOps(eq({ items: [{ key: "lamina-retratil" }] }), inv(["lamina-retratil", 1]), items, 0).draw).toEqual({ actions: [], reason: items.get("lamina-retratil")!.name });
+    const e = eq({ items: [{ key: "pistola" }, { key: "cinto-para-arma" }, { key: "pistola" }] });
+    const i = inv(["pistola", 2], ["cinto-para-arma", 1]);
+    expect(weaponOps(e, i, items, 0).pairWith).toBe(2);
+    expect(weaponOps(e, i, items, 2).pairWith).toBe(0);
+    expect(weaponOps(eq({ ...e, items: [{ key: "pistola", hand: "main" }, { key: "cinto-para-arma" }, { key: "pistola" }] }), i, items, 2).pairWith).toBeNull();
+  });
+});
+

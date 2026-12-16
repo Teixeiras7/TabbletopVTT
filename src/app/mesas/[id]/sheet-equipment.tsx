@@ -8,6 +8,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { EQUIPMENT_CATEGORIES } from "@/lib/catalog/schemas";
 import type { EquipmentRow } from "@/lib/mesas/characters";
+import type { Equipment } from "@/lib/engine/equipment";
+import { inventoryControls, type EquipCtx } from "@/lib/mesas/equip-view";
+import type { SeenState } from "@/lib/mesas/seen-state";
+import { EquipButtons, EquipStatus, EquippedBadge, useEquip } from "./sheet-equip-buttons";
 import { cn } from "@/lib/utils";
 import { editInventoryAction, listEquipmentNamesAction } from "./character-actions";
 import { ItemDetails } from "./loja-panel";
@@ -19,9 +23,29 @@ type Op = Parameters<typeof editInventoryAction>[1];
 /**
  * Equipamentos do personagem: o que veio da carreira, o que foi comprado e o que se achou na aventura. O dono e o
  * Mestre ajustam aqui o dinheiro, as quantidades e os itens (da Lista de Preços ou de texto, com nome e descrição).
- * Comprar e vender pelo preço do livro: aba Loja.
+ * Comprar e vender pelo preço do livro: aba Loja. Armas, escudos e acessórios se equipam; armaduras se vestem (uma só).
  */
-export function EquipmentTab({ characterId, money, equipment, onChanged }: { characterId: string; money: number; equipment: EquipmentRow[]; onChanged: () => void }) {
+export function EquipmentTab({
+  characterId,
+  money,
+  equipment,
+  equipped,
+  ctx,
+  seen,
+  onChanged,
+}: {
+  characterId: string;
+  money: number;
+  equipment: EquipmentRow[];
+  equipped: Equipment;
+  ctx: EquipCtx;
+  seen: SeenState;
+  onChanged: () => void;
+}) {
+  const equip = useEquip(characterId, seen, onChanged);
+  const [onlyEquipped, setOnlyEquipped] = useState(false);
+  const controls = new Map(equipment.map((item) => [item.key, inventoryControls(item, equipped, ctx)]));
+  const shown = onlyEquipped ? equipment.filter((item) => controls.get(item.key)?.badge) : equipment;
   const [open, toggle] = useOpenSet();
   const [editing, setEditing] = useState<{ key: string; name: string; description: string; price: string } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -81,23 +105,38 @@ export function EquipmentTab({ characterId, money, equipment, onChanged }: { cha
             {errors.join(" ")}
           </p>
         )}
-        {adding ? (
-          <AddItemForm busy={busy} onCancel={() => setAdding(false)} onAdd={async (op) => (await run(op)) && setAdding(false)} />
-        ) : (
-          <Button type="button" variant="outline" size="sm" onClick={() => setAdding(true)}>
-            <Plus className="size-4" /> Adicionar item
+        <EquipStatus text={equip.status} />
+        {adding && <AddItemForm busy={busy} onCancel={() => setAdding(false)} onAdd={async (op) => (await run(op)) && setAdding(false)} />}
+        <div className="flex flex-wrap gap-2">
+          {!adding && (
+            <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => setAdding(true)}>
+              <Plus className="size-4" /> Adicionar item
+            </Button>
+          )}
+          <Button type="button" variant={onlyEquipped ? "secondary" : "ghost"} size="sm" className="min-h-11 sm:min-h-8" aria-pressed={onlyEquipped} onClick={() => setOnlyEquipped((v) => !v)}>
+            Só equipados
           </Button>
-        )}
+        </div>
 
-        {equipment.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nenhum equipamento.</p>
+        {shown.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{onlyEquipped ? "Nada equipado nem vestido." : "Nenhum equipamento."}</p>
         ) : (
           <ul className={CARD_GRID}>
-            {equipment.map((item) => (
+            {shown.map((item) => {
+              const c = controls.get(item.key)!;
+              return (
               <li key={item.key}>
                 <ExpandCard
                   open={open.has(item.key)}
                   onToggle={() => toggle(item.key)}
+                  footer={
+                    c.buttons.length > 0 || c.badge ? (
+                      <div className="space-y-1.5">
+                        {c.badge && <EquippedBadge text={c.badge} />}
+                        <EquipButtons name={item.name} buttons={c.buttons} busy={equip.busy} error={equip.errorFor(item.key)} onRun={(b) => equip.run(item.key, b.op, `${b.label} ${item.name}`)} />
+                      </div>
+                    ) : undefined
+                  }
                   title={
                     <>
                       <span className="block truncate">{item.name}</span>
@@ -106,11 +145,11 @@ export function EquipmentTab({ characterId, money, equipment, onChanged }: { cha
                   }
                   actions={
                     <>
-                      <Button type="button" size="icon" variant="ghost" className="size-7" disabled={busy} aria-label={`Tirar um ${item.name}`} onClick={() => setQty(item, item.qty - 1)}>
+                      <Button type="button" size="icon" variant="ghost" className="size-11 sm:size-7" disabled={busy} aria-label={`Tirar um ${item.name}`} onClick={() => setQty(item, item.qty - 1)}>
                         <Minus className="size-3.5" />
                       </Button>
                       <span className="w-7 text-center text-sm text-foreground tabular-nums">{item.qty}</span>
-                      <Button type="button" size="icon" variant="ghost" className="size-7" disabled={busy} aria-label={`Mais um ${item.name}`} onClick={() => setQty(item, item.qty + 1)}>
+                      <Button type="button" size="icon" variant="ghost" className="size-11 sm:size-7" disabled={busy} aria-label={`Mais um ${item.name}`} onClick={() => setQty(item, item.qty + 1)}>
                         <Plus className="size-3.5" />
                       </Button>
                     </>
@@ -154,7 +193,8 @@ export function EquipmentTab({ characterId, money, equipment, onChanged }: { cha
                   )}
                 </ExpandCard>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </Section>
