@@ -979,3 +979,19 @@ A 0042 contava arquivos dentro da própria policy de `storage.objects`. Isso deu
 
 - `c2a2cdb` **Combate**: a lista de iniciativa mostra o nome atual, lido pelo id no `sceneView`. O combate gravado não copia mais o nome, então renomear em combate não deixa o nome antigo na lista, na vez atual nem no Encerrar turno. Combate em andamento com nome antigo gravado também mostra o atual. O cartão do chat continua com o nome da hora da rolagem. Criatura oculta segue fora da visão do jogador. Testes de unidade e de banco.
 - `3a01143` **Mapa**: renomear o personagem e pôr ou tirar a foto sobem a versão da cena onde ele tem token, no mesmo comando (linha do personagem travada antes da cena). O mapa do Mestre e dos jogadores busca de novo na hora. Personagem fora do mapa não sobe nada. Testes de banco.
+
+## Fatia 1c do combate — equipamento (2026-12-15)
+
+- `3e976bb` **Catálogo**: números de armas, armaduras e acessórios (campo `stats`), conferidos pelo usuário numa tabela com a página; teste que falha se faltar número.
+- `4b94860` **Docs**: plano da fatia 1c (§2.11) com as decisões aprovadas.
+- `4da52c2` **Engine** (`engine/equipment.ts`): leitura que corrige registro por registro; validação (uma armadura, mãos, FOR mínima, quantidade, avental sem armadura); armadura na ARM, DEF, VEL e Iniciativa; Suportar Carga; escudo à parte; ACO/ADI e P+F; sacar, guardar, trocar e recarregar com custo e motivo; munição com balas soltas antes de abrir pacote.
+- `3c46326` **Migration 0045**: `personagens.equipamento` (teto de 16 KiB) e `equipamentos.numeros`; reversão em `drizzle/reversao/`; revisor de banco.
+- `51bf99a` **Servidor** (`equipItem`): dono ou Mestre; em combate o jogador só na vez do personagem e só saca, guarda e recarrega; custo tirado do turno; equipamento, munição e ações numa gravação condicional, com o equipamento visto na tela; Iniciativa do combate conta a armadura; revisor de segurança.
+- `0b1fbf7` **Docs**: recarga sem gastar munição pendente para a fatia 4; liberar equipar por ação rápida fica para depois do teste.
+- **Interface**: aba Equipamentos com selo (ícone e texto), Equipar/Desequipar, Vestir/Tirar e o filtro "Só equipados"; aba Combate com armadura e escudo, mãos livres e cartões das armas (ACO/ADI, POD ou P+F, alcance, munição) com Sacar, Sacar as duas (cinto), Guardar e Recarregar (um botão por munição quando houver mais de uma), cada um com o custo do turno e o motivo escrito quando indisponível; erro dentro do cartão. Lógica dos botões pura e testada (`mesas/equip-view.ts`). Botões de 44 px no celular.
+
+### Pendências
+
+- Recarga de graça ao tirar e pôr a arma de volta (fora de combate): resolver na fatia 4, com o ataque que gasta munição.
+- Trocar pistola por pistola sem ação (cinto para arma) e empunhar com as duas mãos uma arma de "1 ou 2 mãos" existem na engine, mas ainda não têm botão.
+- Teste à mão do usuário pendente.

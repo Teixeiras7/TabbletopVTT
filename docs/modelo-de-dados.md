@@ -25,7 +25,7 @@ Base: `docs/regras-rpg.md` e `docs/regras/`. CLAUDE.md §9 a §14: regras como d
 
 | Tabela | Colunas | Observação |
 |---|---|---|
-| `personagens` | `id`, `mesa_id`, `dono_id`, `nome` (até 80), `escolhas` (jsonb), `detalhes` (jsonb, até 12 KiB), `imagem_url`, `estado` (jsonb), `notas` (jsonb), `xp` (0 a 1000), `dinheiro` (numeric 10,1; 0 a 1.000.000), `inventario` (jsonb), `negociacao` (jsonb), `atualizado_em`, `criado_em` | até 30 por mesa. Índices por mesa e por dono |
+| `personagens` | `id`, `mesa_id`, `dono_id`, `nome` (até 80), `escolhas` (jsonb), `detalhes` (jsonb, até 12 KiB), `imagem_url`, `estado` (jsonb), `notas` (jsonb), `xp` (0 a 1000), `dinheiro` (numeric 10,1; 0 a 1.000.000), `inventario` (jsonb), `equipamento` (jsonb, até 16 KiB), `negociacao` (jsonb), `atualizado_em`, `criado_em` | até 30 por mesa. Índices por mesa e por dono |
 
 - **`escolhas`**: ids do catálogo escolhidos na criação (raça, arquétipo, carreiras, variantes, perícias, magias e as demais escolhas do passo a passo) e as progressões já escolhidas (`advances`, só acréscimo, revalidadas pelo engine a cada montagem).
 - **`detalhes`**: nome, idade, nacionalidade, filiação, organização, altura, peso, aparência e crimes. Dono e Mestre editam.
@@ -34,7 +34,9 @@ Base: `docs/regras-rpg.md` e `docs/regras/`. CLAUDE.md §9 a §14: regras como d
   - `actionsUsed`: ações gastas no turno (`quick`, `attack`, `full` e `extra:<habilidade>`);
   - `magic`: `focus`, `fatigue`, `exhausted` (foco, fadiga e rodadas de exaustão; só o servidor muda).
 - **`notas`**: lista de `{ id, title, content }`, até 30 por personagem e 512 KiB.
-- **`inventario`**: lista de `{ id, qty }` (item da Lista de Preços) ou `{ custom, name, description, qty, price? }` (item de texto, até 50 por personagem). Não há ainda estado de equipado nem de em uso.
+- **`inventario`**: lista de `{ id, qty }` (item da Lista de Preços) ou `{ custom, name, description, qty, price? }` (item de texto, até 50 por personagem). Possuído = no inventário; equipado, vestido e na mão ficam em `equipamento`.
+- **`equipamento`** (fatia 1c, migration 0045; schema `equipmentStateSchema` em `engine/equipment.ts`): `{ armor, items, loose }`. `armor`: a armadura vestida (uma só). `items`: até 60 registros `{ key, hand?, loaded? }`, um por cópia física (duas pistolas = dois registros, cada uma com mão e carga); `hand`: `main`, `off` ou `both`; sem `loaded` = carregada (regra da casa). `loose`: tiros soltos do pacote de munição aberto, por item. Lido com `readEquipment`, que corta o que saiu do inventário (venda, quantidade) e corrige registro por registro. Só o servidor grava (`equipItem`), junto com `inventario` (munição) e `estado` (ações), numa gravação condicional.
+- **`equipamentos.numeros`** (catálogo, 0045): números do livro por item (armadura, modos da arma, escudo, granada, acessório, munição), gravados pelo seed a partir de `data/catalog/equipment.json`.
 - **`negociacao`**: última rolagem de Negociação (% de compra e de venda), válida enquanto a Loja está aberta.
 - **`xp`**: dado pelo Mestre (livro, p. 151). Estágio: Herói até 49, Veterano de 50 a 99, Épico a partir de 100 (decisão do usuário; o livro não diz, ver §8).
 

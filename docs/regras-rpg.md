@@ -97,6 +97,13 @@ Cada parte tem a lista completa. Aqui estão as que **bloqueiam ou distorcem** d
 15. **Peso e carga**: o livro não tem coluna de peso nem regra de carga de equipamento (só levantar/carregar por FOR).
 15. **Frio Intenso** (magia, p. 235) não consta em nenhuma lista de carreira: omissão do manual ou perda de extração.
 16. **XP por inimigo**: o capítulo do Mestre não traz tabela de XP por criatura; ganho de XP fica com o Mestre.
+17. **Equipamento (fatia 1c, decisões do usuário em 2026-12-15)**:
+   - VEL da armadura (p. 245): leitura literal, a armadura muda o atributo VEL, então DEF e Iniciativa (que somam VEL, p. 103) acompanham. **A confirmar**; trocar a leitura = mudar a lista `ARMOR_VEL_AFFECTS`.
+   - Suportar Carga (p. 164) vale para qualquer armadura: reduz em 1 as penalidades de VEL e DEF, até 0.
+   - Escudo (p. 248): +1 ARM por nível de Escudo contra ataques de frente, com o escudo na mão, sem acumular; aparece à parte e só entra nos ataques (fatia 4).
+   - Ações (p. 201): sacar e guardar são ações rápidas; recarregar é rápida, e pegar a munição é outra rápida, salvo aljava (flecha/virote) ou bandoleira de munição (arma de fogo), p. 264. Besta recarrega com ação completa. Sacar sem ação: granada na bandoleira de granadeiro, lâmina retrátil e item do coldre de pulso; cinto para arma saca duas pistolas com uma rápida.
+   - Onde o livro é omisso (conferido com o usuário): arma sem número de mãos = uma mão (fuzil arcano: duas); arma arcana só usa bala rúnica; faca e machado de arremesso só arremessam; limite de 6 granadas da bandoleira e "sob medida de outro personagem" ficam como texto.
+   - Regras da casa: uma armadura só; arma inicial começa carregada; em combate, o jogador só saca e guarda (equipar, tirar do corpo e vestir ficam com o Mestre; liberar por ação rápida fica para decidir depois do teste).
 
 ### 5.4 Inconsistências do próprio livro achadas ao montar o catálogo (etapa 14)
 
