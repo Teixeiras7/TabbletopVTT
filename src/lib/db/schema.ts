@@ -1,6 +1,6 @@
 import { boolean, check, index, integer, jsonb, numeric, pgEnum, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql, type SQL } from "drizzle-orm";
-import type { Archetype, Career, Equipment, Progression, Race, Skill, Action, CreatureEntry } from "../catalog/schemas";
+import type { Archetype, Career, Equipment, EquipmentStats, Progression, Race, Skill, Action, CreatureEntry } from "../catalog/schemas";
 import type { CombatState } from "../engine/combat";
 import type { CreatureState } from "../engine/creature";
 import { GRID_SIZES } from "../mesas/map.ts"; // com .ts: o seed (Node, sem bundler) importa este arquivo
@@ -244,6 +244,8 @@ export const equipment = pgTable("equipamentos", {
   armorType: text("tipo_armadura").$type<NonNullable<Equipment["armorType"]>>(),
   details: jsonb("detalhes").$type<NonNullable<Equipment["details"]>>(),
   sourcePage: integer("pagina"),
+  /** Números da arma, armadura, escudo, acessório ou munição (sem texto do livro): `equipment.json` → `stats`. */
+  stats: jsonb("numeros").$type<EquipmentStats>(),
 }).enableRLS();
 
 // ---------------------------------------------------------------------------------------------
@@ -271,6 +273,8 @@ export const characters = pgTable(
     money: numeric("dinheiro", { precision: 10, scale: 1, mode: "number" }).notNull().default(0),
     /** Equipamentos possuídos: id do catálogo e quantidade. */
     inventory: jsonb("inventario").$type<InventoryItem[]>().notNull().default([]),
+    /** O que está vestido, equipado e na mão, com a carga das armas (src/lib/engine/equipment.ts). Só o servidor grava. */
+    equipment: jsonb("equipamento").notNull().default({}),
     /** Última rolagem de Negociação (% de compra e de venda), válida enquanto a Loja está aberta. */
     negotiation: jsonb("negociacao").$type<Negotiation>(),
     createdAt: createdAt(),
@@ -288,6 +292,8 @@ export const characters = pgTable(
     // Maior caso real: notas 459 KB, inventário 330 KB (294 itens da lista + 50 de texto), detalhes 8,5 KB.
     maxBytes("personagens_notas_bytes", t.notes, 512 * 1024),
     maxBytes("personagens_inventario_bytes", t.inventory, 384 * 1024),
+    // Até 60 registros de ~115 bytes (chave de 80), a armadura e as balas soltas: ~9 KB; o teto de 16 KB sobra.
+    maxBytes("personagens_equipamento_bytes", t.equipment, 16 * 1024),
     maxBytes("personagens_detalhes_bytes", t.details, 12 * 1024),
     // Ficha completa: dono e Mestre. Os demais veem só o dossiê, entregue pelo backend.
     pgPolicy("personagens_ler_dono_ou_mestre", {

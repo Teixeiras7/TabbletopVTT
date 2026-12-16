@@ -316,6 +316,13 @@
       "when": 1797300574439,
       "tag": "0044_reforco_permissoes_indices",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797374581906,
+      "tag": "0045_equipamento",
+      "breakpoints": true
     }
   ]
 }

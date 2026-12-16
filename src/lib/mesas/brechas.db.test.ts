@@ -156,6 +156,19 @@ describe("CHECKs no banco", () => {
     expect(await rejects(db.update(characters).set({ details: { ...fullDetails, appearance: big(3000) } }).where(eq(characters.id, id)))).toBe(true);
     await db.delete(characters).where(eq(characters.id, id));
   });
+
+  it("equipamento: começa vazio; o maior caso real (60 registros e balas soltas) cabe; acima de 16 KB, não", async () => {
+    const id = await newCharacter();
+    const [row] = await db.select({ equipment: characters.equipment }).from(characters).where(eq(characters.id, id));
+    expect(row!.equipment).toEqual({});
+    // Chaves são slugs do catálogo ou UUIDs (ASCII); o teto de 80 caracteres é do zod da engine.
+    const key = "k".repeat(80);
+    const items = Array.from({ length: 60 }, () => ({ key, hand: "main", loaded: 99 }));
+    const loose = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`${i}${key}`.slice(0, 80), 99]));
+    await db.update(characters).set({ equipment: { armor: key, items, loose } }).where(eq(characters.id, id));
+    expect(await rejects(db.update(characters).set({ equipment: { armor: null, items: [...items, ...items, ...items], loose } }).where(eq(characters.id, id)))).toBe(true);
+    await db.delete(characters).where(eq(characters.id, id));
+  });
 });
 
 describe("tetos de quantidade", () => {
