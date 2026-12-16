@@ -3,9 +3,10 @@ import { CHANGED_MEANWHILE } from "@/lib/db/guarded";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { characters, combats, creatureInstances, gameTables, scenes, tokens } from "@/lib/db/schema";
-import { getCatalogIndex, getCreatures } from "@/lib/catalog/db";
+import { getCatalog, getCatalogIndex, getCreatures } from "@/lib/catalog/db";
 import { evaluateCharacter, type CatalogIndex } from "@/lib/engine/character";
 import { creatureLabel } from "@/lib/engine/creature";
+import { applyEquipment, readEquipment } from "@/lib/engine/equipment";
 import { currentEntry, endsRound, entryKey, isSeenTurn, nextTurn, raceInitiativeBonus, rollInitiative, setTotal, type AmbushSide, type CombatState, type Initiative, type SeenTurn } from "@/lib/engine/combat";
 import { sendChatRolls } from "./chat";
 import { isTableMember, startTurnState, turnStartState } from "./characters";
@@ -33,7 +34,16 @@ async function sceneInfo(sceneId: string) {
 /** Personagens no mapa da cena (uma query; a ficha só é calculada em `withInitiative`, para quem vai rolar). */
 function charactersOnMap(sceneId: string) {
   return db
-    .select({ id: characters.id, name: characters.name, ownerId: characters.ownerId, choices: characters.choices, details: characters.details, xp: characters.xp })
+    .select({
+      id: characters.id,
+      name: characters.name,
+      ownerId: characters.ownerId,
+      choices: characters.choices,
+      details: characters.details,
+      xp: characters.xp,
+      inventory: characters.inventory,
+      equipment: characters.equipment,
+    })
     .from(tokens)
     .innerJoin(characters, eq(tokens.characterId, characters.id))
     .where(eq(tokens.sceneId, sceneId));
@@ -53,17 +63,20 @@ async function onMap(sceneId: string) {
   return { people, creatures, keys: new Set([...people.map((p) => `personagem:${p.id}`), ...creatures.map((c) => `criatura:${c.id}`)]) };
 }
 
-/** Bônus de Iniciativa: do personagem, o da ficha mais o racial do teste (Nyss +1); da criatura, o do Bestiário. */
+/** Bônus de Iniciativa: do personagem, o da ficha (com a armadura vestida) mais o racial do teste (Nyss +1); da criatura, o do Bestiário. */
 async function entrants(people: Awaited<ReturnType<typeof charactersOnMap>>, creatures: Awaited<ReturnType<typeof creaturesOnMap>>): Promise<Entrant[]> {
-  const [idx, catalog]: [CatalogIndex | null, Awaited<ReturnType<typeof getCreatures>> | null] = await Promise.all([
+  const [idx, catalog, equipmentCatalog]: [CatalogIndex | null, Awaited<ReturnType<typeof getCreatures>> | null, Awaited<ReturnType<typeof getCatalog>> | null] = await Promise.all([
     people.length ? getCatalogIndex() : null,
     creatures.length ? getCreatures() : null,
+    people.length ? getCatalog() : null,
   ]);
+  const items = new Map((equipmentCatalog?.equipment ?? []).map((e) => [e.slug, e]));
   return [
     ...people.map((r) => {
       const choices = choicesSchema.safeParse(r.choices);
       const details = detailsSchema.safeParse(r.details);
-      const sheet = idx && choices.success && details.success ? evaluateCharacter(idx, choices.data, details.data, r).sheet : null;
+      const base = idx && choices.success && details.success ? evaluateCharacter(idx, choices.data, details.data, r).sheet : null;
+      const sheet = base && applyEquipment(base, readEquipment(r.equipment, r.inventory, items), items);
       return { tipo: "personagem" as const, id: r.id, name: r.name, bonus: sheet ? sheet.derived.initiative + raceInitiativeBonus(sheet.race.slug) : 0 };
     }),
     ...creatures.map((c) => {

@@ -22,6 +22,7 @@ import {
   rollCharacterInjury,
   rollSpell,
   castSpell,
+  equipItem,
   magicNewRound,
   setCharacterImage,
   updateCharacterDetails,
@@ -214,4 +215,11 @@ export async function magicNewRoundAction(characterId: string, seen: SeenState) 
   const user = await requireUser();
   const p = z.object({ id: characterIdSchema, seen: seenStateSchema }).safeParse({ id: characterId, seen });
   return p.success ? magicNewRound(p.data.id, user.id, p.data.seen) : { ok: false as const, error: "Pedido inválido." };
+}
+
+/** Equipar, vestir, sacar, guardar e recarregar; em combate, gasta a ação do turno (regras no servidor). */
+export async function equipItemAction(characterId: string, op: unknown, seen: SeenState) {
+  const user = await requireUser();
+  const p = z.object({ id: characterIdSchema, seen: seenStateSchema }).safeParse({ id: characterId, seen });
+  return p.success ? equipItem(p.data.id, user.id, op, p.data.seen) : { ok: false as const, error: "Pedido inválido." };
 }

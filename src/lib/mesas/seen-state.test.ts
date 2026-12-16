@@ -24,4 +24,17 @@ describe("estado visto da ficha (ação que gasta recurso só vale sobre o que a
     expect(seenOf(view)).toEqual({ magic: { focus: 1, fatigue: 2, exhausted: 0 }, actionsUsed: ["attack"] });
     expect(seenOf({ magic: null, actionsUsed: [] })).toEqual({ actionsUsed: [] });
   });
+
+  it("equipamento: a ordem das chaves não importa; outra mão, outra carga, outra ordem ou parte ausente, sim", () => {
+    const eq = { armor: null, items: [{ key: "pistola", hand: "main" as const, loaded: 1 }, { key: "adaga" }], loose: { a: 2, b: 3 } };
+    const same = { loose: { b: 3, a: 2 }, items: [{ loaded: 1, hand: "main" as const, key: "pistola" }, { key: "adaga" }], armor: null };
+    expect(matchesSeen({ equipment: eq }, { equipment: same }, ["equipment"])).toBe(true);
+    const off = { ...eq, items: [{ key: "pistola", hand: "off" as const, loaded: 1 }, { key: "adaga" }] };
+    expect(matchesSeen({ equipment: eq }, { equipment: off }, ["equipment"])).toBe(false);
+    expect(matchesSeen({ equipment: eq }, { equipment: { ...eq, items: [...eq.items].reverse() } }, ["equipment"])).toBe(false);
+    expect(matchesSeen({ equipment: eq }, { equipment: { ...eq, loose: { a: 1, b: 3 } } }, ["equipment"])).toBe(false);
+    expect(matchesSeen({ equipment: eq }, {}, ["equipment"])).toBe(false);
+    expect(matchesSeen({}, { equipment: eq }, ["equipment"])).toBe(false);
+    expect(seenOf({ magic: null, actionsUsed: [], equipped: eq })).toEqual({ actionsUsed: [], equipment: eq });
+  });
 });

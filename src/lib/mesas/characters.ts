@@ -1,6 +1,7 @@
 import "server-only";
 import { LIMITS, limitMessage } from "./limits";
 import { and, asc, eq, sql, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/lib/db";
 import { characters, gameTableMembers, gameTables, profiles, combats, scenes, tokens, type CharacterNote, type InventoryItem, type Negotiation } from "@/lib/db/schema";
 import { getCatalog, getCatalogIndex } from "@/lib/catalog/db";
@@ -9,6 +10,7 @@ import {
   actionRows,
   canSpend,
   clampMarks,
+  extraLeft,
   evaluateCharacter,
   nextAdvance,
   pendingAdvances,
@@ -21,6 +23,7 @@ import {
   type CharacterSheet,
 } from "@/lib/engine/character";
 import { isTurnOf } from "@/lib/engine/combat";
+import { applyEquipOp, applyEquipment, armorEffects, equipOpSchema, readEquipment, weaponLines, type Equipment as EquipState, type EquipCost, type WeaponLine } from "@/lib/engine/equipment";
 import { rollDice } from "@/lib/engine/dice";
 import { rollInjury } from "@/lib/engine/injury";
 import type { Attribute } from "@/lib/catalog/schemas";
@@ -79,6 +82,8 @@ export type Access = {
   xp: number;
   money: number;
   inventory: InventoryItem[];
+  /** Equipamento gravado, cru (lido com readEquipment, que corta o que saiu do inventário). */
+  equipment: unknown;
   negotiation: Negotiation | null;
   isOwner: boolean;
   isMaster: boolean;
@@ -101,6 +106,7 @@ export async function loadAccess(characterId: string, userId: string): Promise<A
       xp: characters.xp,
       money: characters.money,
       inventory: characters.inventory,
+      equipment: characters.equipment,
       negotiation: characters.negotiation,
       tableOwnerId: gameTables.ownerId,
     })
@@ -201,6 +207,12 @@ export type CharacterView = {
   money: number;
   /** Inventário já com nome e o que o livro diz de cada item (os de texto têm nome e descrição editáveis). */
   equipment: EquipmentRow[];
+  /** O que está vestido, carregado e na mão (já corrigido pelo inventário). */
+  equipped: EquipState;
+  /** Armadura vestida com os modificadores que valem (Suportar Carga incluída); já somados em `sheet`. */
+  armor: ReturnType<typeof armorEffects>;
+  /** Armas e escudos equipados, com ACO/ADI, POD e munição, para a aba Combate. */
+  weapons: WeaponLine[];
 };
 
 export type EquipmentRow = {
@@ -226,7 +238,9 @@ export async function getCharacter(characterId: string, userId: string): Promise
   const items = new Map(catalog.equipment.map((e) => [e.slug, e]));
   const choices = choicesSchema.safeParse(a.choices);
   const details = detailsSchema.safeParse(a.details);
-  const sheet = choices.success && details.success ? evaluateCharacter(idx, choices.data, details.data, a).sheet : null;
+  const base = choices.success && details.success ? evaluateCharacter(idx, choices.data, details.data, a).sheet : null;
+  const equipped = readEquipment(a.equipment, a.inventory, items);
+  const sheet = base && applyEquipment(base, equipped, items);
   const state = characterStateSchema.safeParse(a.state);
   const marks = sheet ? clampMarks(state.success ? state.data.marks : undefined, spiralBranches(sheet.vitality)) : [0, 0, 0, 0, 0, 0];
   const used = state.success ? (state.data.actionsUsed ?? []) : [];
@@ -254,6 +268,9 @@ export async function getCharacter(characterId: string, userId: string): Promise
         ? { key: i.id, qty: i.qty, custom: false, name: item?.name ?? i.id, description: "", category: item?.category ?? null, details: item?.details ?? null, sourcePage: item?.sourcePage ?? null, price: null }
         : { key: i.custom, qty: i.qty, custom: true, name: i.name, description: i.description, category: null, details: null, sourcePage: null, price: i.price ?? null };
     }),
+    equipped,
+    armor: armorEffects(equipped, items, !!sheet?.abilities.some((x) => x.slug === "suportar-carga")),
+    weapons: sheet ? weaponLines(equipped, a.inventory, items, sheet) : [],
   };
 }
 
@@ -647,7 +664,7 @@ const CHANGED_ERROR = { ok: false as const, error: CHANGED_MEANWHILE };
  * A ficha ainda está como o usuário via (`seen`), nas partes de que a ação depende? Senão a ação é recusada: um segundo
  * clique antes de a tela atualizar não gasta duas vezes (ver seen-state.ts). Ações de combate futuras usam o mesmo.
  */
-function isSeen(state: unknown, arc: number, seen: SeenState, parts: SeenPart[]) {
+function isSeen(state: unknown, arc: number, seen: SeenState, parts: Exclude<SeenPart, "equipment">[]) {
   const s = characterStateSchema.safeParse(state ?? {});
   return matchesSeen({ magic: magicOf(state, arc), actionsUsed: (s.success && s.data.actionsUsed) || [] }, seen, parts);
 }
@@ -742,4 +759,65 @@ export async function startTurnState(characterId: string) {
     if (!start) return;
     if (await updateIfUnchanged(characters, byId(characterId), [[characters.state, start.seen]], { state: start.state })) return;
   }
+}
+
+// ---------- equipamento (fatia 1c) ----------
+
+export type EquipItemResult = { ok: true; cost: EquipCost; spent: TurnSpend[] } | { ok: false; error: string };
+
+/**
+ * Equipar, vestir, sacar, guardar, trocar e recarregar (regras em engine/equipment.ts). Dono ou Mestre. Fora de combate
+ * é livre. Em combate: o jogador só na vez do personagem, sem vestir ou tirar armadura e sem equipar ou tirar item; o custo em ações sai do turno
+ * (com as ações extras de habilidade, ex.: Recarga Rápida). O Mestre ajusta a qualquer hora; fora da vez, sem gastar
+ * ação de ninguém. Equipamento, munição (inventário) e ações são gravados juntos, só se nada mudou desde a leitura, e
+ * só se a tela mostrava o mesmo equipamento (e as mesmas ações, quando gasta): um segundo clique não vale duas vezes.
+ */
+export async function equipItem(characterId: string, userId: string, rawOp: unknown, seen: SeenState): Promise<EquipItemResult> {
+  const a = await loadAccess(characterId, userId);
+  if (!a || !canManage(a)) return { ok: false, error: "Só o dono ou o Mestre usam este personagem." };
+  const op = equipOpSchema.safeParse(rawOp);
+  if (!op.success) return { ok: false, error: "Pedido inválido." };
+  const choices = choicesSchema.safeParse(a.choices);
+  const details = detailsSchema.safeParse(a.details);
+  const [idx, catalog] = await Promise.all([getCatalogIndex(), getCatalog()]);
+  const sheet = choices.success && details.success ? evaluateCharacter(idx, choices.data, details.data, a).sheet : null;
+  if (!sheet) return { ok: false, error: "Ficha indisponível." };
+  const items = new Map(catalog.equipment.map((e) => [e.slug, e]));
+  const equipment = readEquipment(a.equipment, a.inventory, items);
+
+  const { inCombat, myTurn } = await combatStatus(characterId);
+  if (inCombat && !a.isMaster) {
+    if (op.data.type === "wear" || op.data.type === "unwear") return { ok: false, error: "Em combate, só o Mestre veste ou tira armadura." };
+    // Equipar ou tirar do corpo também (senão: coldre de pulso posto no meio da luta e saque grátis; arma tirada e posta de volta carregada).
+    if (op.data.type === "equip" || op.data.type === "unequip") return { ok: false, error: "Em combate, só o Mestre equipa ou tira um item; o jogador saca e guarda." };
+    if (!myTurn) return { ok: false, error: "Em combate, só na vez do personagem." };
+  }
+  const r = applyEquipOp({ equipment, inventory: a.inventory, items, sheet }, op.data);
+  if (!r.ok) return r;
+
+  const prev = characterStateSchema.safeParse(a.state ?? {});
+  const used = (prev.success && prev.data.actionsUsed) || [];
+  const charge = inCombat && myTurn && r.cost.actions.length > 0;
+  if (!matchesSeen({ equipment, actionsUsed: used }, seen, charge ? ["equipment", "actionsUsed"] : ["equipment"])) return { ok: false, error: CHANGED_MEANWHILE };
+  const spent: TurnSpend[] = [...used];
+  if (charge) {
+    const rows = actionRows(idx, { abilities: sheet.abilities.map((x) => x.slug), benefits: sheet.benefits.map((x) => x.slug) });
+    for (const slug of r.cost.actions) {
+      const row = rows.find((x) => x.slug === slug);
+      if (!row) return { ok: false, error: "Ação fora do catálogo." };
+      spent.push(extraLeft(spent, row) > 0 ? `extra:${slug}` : row.effectiveCost);
+    }
+    if (!validActionsUsed(spent, rows)) return { ok: false, error: "Sem ação sobrando neste turno para isso." };
+  }
+
+  const set: Record<string, unknown> = { equipment: r.equipment };
+  if (r.inventory !== a.inventory) set.inventory = r.inventory;
+  if (charge) set.state = mergeState(a.state, { actionsUsed: spent });
+  const read = [
+    [characters.state, a.state],
+    [characters.equipment, a.equipment],
+    [characters.inventory, a.inventory],
+  ] satisfies [PgColumn, unknown][];
+  if (!(await updateIfUnchanged(characters, byId(characterId), read, set))) return { ok: false, error: CHANGED_MEANWHILE };
+  return { ok: true, cost: r.cost, spent: spent.slice(used.length) };
 }

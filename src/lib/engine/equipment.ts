@@ -10,13 +10,16 @@ import { isCatalogItem } from "./inventory";
 
 export type Hand = "main" | "off" | "both";
 const handSchema = z.enum(["main", "off", "both"]);
-const equipmentStateSchema = z
+export const equipmentStateSchema = z
   .object({
     armor: z.string().max(80).nullable().default(null),
     /** Um registro por cópia física: duas pistolas iguais são dois registros, cada uma com sua mão e sua carga. */
     items: z.array(z.object({ key: z.string().max(80), hand: handSchema.optional(), loaded: z.number().int().min(0).max(99).optional() }).strict()).max(60).default([]),
     /** Tiros soltos de um pacote de munição aberto, por item de munição. */
-    loose: z.record(z.string().max(80), z.number().int().min(1).max(99)).default({}),
+    loose: z
+      .record(z.string().max(80), z.number().int().min(1).max(99))
+      .refine((o) => Object.keys(o).length <= 20, "Munição solta demais.")
+      .default({}),
   })
   .strict();
 export type Equipment = z.infer<typeof equipmentStateSchema>;
